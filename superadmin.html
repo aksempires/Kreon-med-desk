@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Super Admin — Kreon Med Desk SaaS</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">KM</div>
+        <div>
+          <div class="brand-title">Kreon Med Desk</div>
+          <div class="brand-sub">Super Admin Console</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="saUserBadge" class="pill pill-gold" style="display:none"></span>
+        <button id="saLogoutBtn" class="btn btn-ghost btn-sm" style="display:none">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="configWarn" class="alert-banner" style="display:none">
+      Firebase config abhi set nahi hai. Please <code>firebase-config.js</code> me apne <b>Kreon-med-desk</b> Firebase project ki keys paste karein.
+    </div>
+
+    <!-- STRICT AUTH LOCK SCREEN -->
+    <section id="saAuthGate" class="auth-box">
+      <div class="card-title" style="margin-bottom:4px;">Super Admin Authentication</div>
+      <div class="card-sub" style="margin-bottom:16px;">Sirf authorized Super Admin Google/Email account se hi access milega.</div>
+
+      <button id="btnGoogleSignIn" class="btn btn-gold btn-block" style="margin-bottom:12px;">Sign in with Google</button>
+
+      <div style="text-align:center; font-size:11.5px; color:var(--muted); margin:10px 0;">ya Email / Password</div>
+      <div class="form-group">
+        <label class="form-label">Super Admin Email</label>
+        <input type="email" id="saEmail" placeholder="you@gmail.com" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="saPass" placeholder="Firebase Auth Password" />
+      </div>
+      <button id="btnEmailSignIn" class="btn btn-primary btn-block">Login as Super Admin</button>
+      <div id="saAuthErr" style="color:var(--red); font-size:12px; font-weight:700; margin-top:10px;"></div>
+    </section>
+
+    <!-- MAIN SUPER ADMIN DASHBOARD (HIDDEN UNTIL AUTHENTICATED) -->
+    <section id="saDashboard" style="display:none">
+      <div class="grid-3" style="margin-bottom:14px;">
+        <div class="kpi"><div class="kpi-label">Total Medical Stores</div><div class="kpi-val" id="kpiStores">0</div></div>
+        <div class="kpi"><div class="kpi-label">Active Stores</div><div class="kpi-val" style="color:var(--emerald)" id="kpiActiveStores">0</div></div>
+        <div class="kpi"><div class="kpi-label">Suspended Stores</div><div class="kpi-val" style="color:var(--red)" id="kpiPausedStores">0</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Onboard New Medical Store</div>
+            <div class="card-sub">Naya store banate hi Customer, Admin, Staff aur Rider ke alag live links ready ho jayenge</div>
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">Medical Store Name *</label>
+            <input type="text" id="newStoreName" placeholder="e.g. Sharma Medicos" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Store Slug (URL ID) *</label>
+            <input type="text" id="newStoreSlug" placeholder="e.g. sharma-medicos" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Store Phone</label>
+            <input type="tel" id="newStorePhone" placeholder="10-digit mobile" />
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">Owner Gmail (Optional Google Login)</label>
+            <input type="email" id="newOwnerEmail" placeholder="owner@gmail.com" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Admin Passcode (6-Digit) *</label>
+            <input type="text" id="newAdminPasscode" placeholder="e.g. 482910" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Subscription Plan</label>
+            <select id="newStorePlan">
+              <option value="Monthly Basic (₹499)">Monthly Basic (₹499)</option>
+              <option value="Monthly Pro (₹999)">Monthly Pro (₹999)</option>
+              <option value="Annual Pro (₹9,999)">Annual Pro (₹9,999)</option>
+              <option value="Trial (14 Days)">Trial (14 Days)</option>
+            </select>
+          </div>
+        </div>
+        <button id="btnCreateStore" class="btn btn-emerald">Create & Onboard Medical Store</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">All Medical Stores & Shareable Links</div>
+            <div class="card-sub">Har store ka Customer, Admin, Staff aur Rider link yaha se copy karein</div>
+          </div>
+        </div>
+        <div id="storesList"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer-bar">Kreon Med Desk SaaS • Multi-Tenant Medical Store Platform • AKS Technology</footer>
+  <div id="toast"></div>
+
+  <script type="module">
+    import {
+      db, auth, googleProvider, SUPER_ADMIN_EMAILS, isFirebaseConfigured,
+      collection, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot,
+      signInWithPopup, signInWithEmailAndPassword, signOut, onAuthStateChanged,
+      getBaseUrl, escapeHtml, showToast, buildDefaultStoreTemplate
+    } from "./firebase-config.js";
+
+    if (!isFirebaseConfigured()) {
+      document.getElementById("configWarn").style.display = "block";
+    }
+
+    let unsubscribeStores = null;
+
+    function isAuthorizedSuperAdmin(user) {
+      if (!user || !user.email) return false;
+      return SUPER_ADMIN_EMAILS.map(e => e.toLowerCase()).includes(user.email.toLowerCase());
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      const gate = document.getElementById("saAuthGate");
+      const dash = document.getElementById("saDashboard");
+      const badge = document.getElementById("saUserBadge");
+      const logoutBtn = document.getElementById("saLogoutBtn");
+      const errEl = document.getElementById("saAuthErr");
+
+      if (user && isAuthorizedSuperAdmin(user)) {
+        errEl.textContent = "";
+        gate.style.display = "none";
+        dash.style.display = "block";
+        badge.textContent = user.email;
+        badge.style.display = "inline-flex";
+        logoutBtn.style.display = "inline-flex";
+        startStoresListener();
+      } else {
+        if (unsubscribeStores) { unsubscribeStores(); unsubscribeStores = null; }
+        dash.style.display = "none";
+        gate.style.display = "block";
+        badge.style.display = "none";
+        logoutBtn.style.display = "none";
+        if (user && !isAuthorizedSuperAdmin(user)) {
+          errEl.textContent = `Access Denied: ${user.email} Super Admin allowlist me nahi hai.`;
+          signOut(auth);
+        }
+      }
+    });
+
+    document.getElementById("btnGoogleSignIn").addEventListener("click", async () => {
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (err) {
+        document.getElementById("saAuthErr").textContent = err.message;
+      }
+    });
+
+    document.getElementById("btnEmailSignIn").addEventListener("click", async () => {
+      const email = document.getElementById("saEmail").value.trim();
+      const pass = document.getElementById("saPass").value;
+      if (!email || !pass) return;
+      try {
+        await signInWithEmailAndPassword(auth, email, pass);
+      } catch (err) {
+        document.getElementById("saAuthErr").textContent = err.message;
+      }
+    });
+
+    document.getElementById("saLogoutBtn").addEventListener("click", () => signOut(auth));
+
+    document.getElementById("btnCreateStore").addEventListener("click", async () => {
+      const name = document.getElementById("newStoreName").value.trim();
+      let slug = document.getElementById("newStoreSlug").value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
+      const phone = document.getElementById("newStorePhone").value.trim();
+      const ownerEmail = document.getElementById("newOwnerEmail").value.trim().toLowerCase();
+      const adminPasscode = document.getElementById("newAdminPasscode").value.trim();
+      const plan = document.getElementById("newStorePlan").value;
+
+      if (!name) return showToast("Medical Store Name zaroori hai");
+      if (!slug) slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      if (!adminPasscode || adminPasscode.length < 4) return showToast("Kam se kam 4-digit Admin Passcode dalein");
+
+      try {
+        const ref = doc(db, "stores", slug);
+        const existing = await getDoc(ref);
+        if (existing.exists()) return showToast("Ye store slug pehle se exist karta hai");
+
+        const payload = buildDefaultStoreTemplate({ slug, name, ownerEmail, adminPasscode, phone, plan });
+        await setDoc(ref, payload);
+
+        document.getElementById("newStoreName").value = "";
+        document.getElementById("newStoreSlug").value = "";
+        document.getElementById("newStorePhone").value = "";
+        document.getElementById("newOwnerEmail").value = "";
+        document.getElementById("newAdminPasscode").value = "";
+        showToast(`${name} onboard ho gaya!`);
+      } catch (err) {
+        showToast("Error: " + err.message);
+      }
+    });
+
+    function startStoresListener() {
+      if (unsubscribeStores) unsubscribeStores();
+      unsubscribeStores = onSnapshot(collection(db, "stores"), (snap) => {
+        const stores = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        stores.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+        document.getElementById("kpiStores").textContent = stores.length;
+        document.getElementById("kpiActiveStores").textContent = stores.filter(s => s.active !== false).length;
+        document.getElementById("kpiPausedStores").textContent = stores.filter(s => s.active === false).length;
+
+        const container = document.getElementById("storesList");
+        if (!stores.length) {
+          container.innerHTML = `<div class="empty-state">Abhi koi medical store onboard nahi hua hai. Upar form se pehla store banayein.</div>`;
+          return;
+        }
+
+        const base = getBaseUrl();
+        container.innerHTML = stores.map(s => {
+          const isActive = s.active !== false;
+          const custUrl = `${base}index.html?store=${encodeURIComponent(s.id)}`;
+          const adminUrl = `${base}admin.html?store=${encodeURIComponent(s.id)}`;
+          const staffUrl = `${base}staff.html?store=${encodeURIComponent(s.id)}`;
+          const riderUrl = `${base}rider.html?store=${encodeURIComponent(s.id)}`;
+
+          return `
+            <div class="order-card">
+              <div class="order-top">
+                <div>
+                  <strong>${escapeHtml(s.name)}</strong>
+                  <span class="pill pill-navy">${escapeHtml(s.id)}</span>
+                  <span class="pill ${isActive ? "pill-green" : "pill-red"}">${isActive ? "Active" : "Suspended"}</span>
+                  <div style="font-size:12px; color:var(--muted); margin-top:4px;">
+                    Plan: <b>${escapeHtml(s.plan || "Pro")}</b> • Owner Email: ${escapeHtml(s.ownerEmail || "Not Set")} • Admin Passcode: <code>${escapeHtml(s.adminPasscode || "-")}</code>
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button class="btn btn-outline btn-sm" data-toggle="${escapeHtml(s.id)}" data-active="${isActive ? "1" : "0"}">${isActive ? "Suspend" : "Activate"}</button>
+                  <button class="btn btn-red btn-sm" data-delete="${escapeHtml(s.id)}">Delete</button>
+                </div>
+              </div>
+
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-gold btn-sm" data-copy="${escapeHtml(custUrl)}">Copy Customer Link</button>
+                <button class="btn btn-primary btn-sm" data-copy="${escapeHtml(adminUrl)}">Copy Admin Link</button>
+                <button class="btn btn-outline btn-sm" data-copy="${escapeHtml(staffUrl)}">Copy Staff Link</button>
+                <button class="btn btn-outline btn-sm" data-copy="${escapeHtml(riderUrl)}">Copy Rider Link</button>
+                <a class="btn btn-emerald btn-sm" href="${custUrl}" target="_blank" rel="noopener">Open Store</a>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        container.querySelectorAll("[data-copy]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const url = btn.getAttribute("data-copy");
+            navigator.clipboard.writeText(url).then(() => showToast("Link copied: " + url));
+          });
+        });
+
+        container.querySelectorAll("[data-toggle]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-toggle");
+            const currentlyActive = btn.getAttribute("data-active") === "1";
+            await updateDoc(doc(db, "stores", id), { active: !currentlyActive, updatedAt: Date.now() });
+            showToast(currentlyActive ? "Store suspended" : "Store activated");
+          });
+        });
+
+        container.querySelectorAll("[data-delete]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-delete");
+            if (!confirm(`Store "${id}" ko permanently delete karna hai?`)) return;
+            await deleteDoc(doc(db, "stores", id));
+            showToast("Store deleted");
+          });
+        });
+      });
+    }
+  </script>
+</body>
+</html>

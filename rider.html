@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rider Panel — Kreon Med Desk</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">RD</div>
+        <div>
+          <div class="brand-title" id="topShopName">Rider Delivery Panel</div>
+          <div class="brand-sub">2-Min Atomic Lock • OTP Delivery Close</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="riderNameBadge" class="pill pill-gold" style="display:none"></span>
+        <button id="btnRiderLogout" class="btn btn-ghost btn-sm" style="display:none">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="configWarn" class="alert-banner" style="display:none">
+      Firebase config set nahi hai. Please <code>firebase-config.js</code> update karein.
+    </div>
+
+    <div id="storeErrorBox" class="card" style="display:none; text-align:center;">
+      <div class="card-title">Store Not Found</div>
+      <div class="card-sub">URL me sahi <code>?store=slug</code> parameter hona zaroori hai.</div>
+    </div>
+
+    <!-- STRICT RIDER LOGIN LOCK -->
+    <section id="riderAuthGate" class="auth-box" style="display:none">
+      <div class="card-title" id="gateStoreTitle">Delivery Rider Login</div>
+      <div class="card-sub" style="margin-bottom:16px;">Admin dwara diya gaya Rider Mobile Number aur Passcode dalein.</div>
+      <div class="form-group">
+        <label class="form-label">Rider Mobile Number</label>
+        <input type="tel" id="rdPhone" placeholder="10-digit mobile" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Rider Passcode</label>
+        <input type="password" id="rdPass" placeholder="Passcode" />
+      </div>
+      <button id="btnRiderLogin" class="btn btn-primary btn-block">Login as Rider</button>
+      <div id="riderAuthErr" style="color:var(--red); font-size:12px; font-weight:700; margin-top:10px;"></div>
+    </section>
+
+    <!-- RIDER WORKSPACE -->
+    <section id="riderWorkspace" style="display:none">
+      <div class="card card-dark">
+        <div class="card-header" style="margin-bottom:0;">
+          <div>
+            <div class="card-title">Atomic 2-Minute Hold & OTP Delivery Rules</div>
+            <div class="card-sub">Ek order par Hold dabate hi wo 02:00 ke liye sirf aapke liye lock hoga — koi dusra rider use accept nahi kar sakta. Delivery complete karne ke liye Customer se 4-digit OTP zaroori hai.</div>
+          </div>
+          <label style="font-size:12px; font-weight:700; display:flex; align-items:center; gap:5px; color:var(--gold-soft); cursor:pointer;">
+            <input type="checkbox" id="soundToggle" checked /> Dispatch Alert
+          </label>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">Available for Pickup (2-Min Hold)</div>
+              <div class="card-sub">Hold karein, address dekhein aur 2 minute ke andar Confirm karein</div>
+            </div>
+            <span id="availCountPill" class="pill pill-blue">0 Ready</span>
+          </div>
+          <div id="riderAvailableList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">My Active Deliveries & OTP Verify</div>
+              <div class="card-sub">Pickup karein aur Customer se 4-digit OTP lekar order close karein</div>
+            </div>
+          </div>
+          <div id="riderMyDeliveriesList"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer-bar">Kreon Med Desk • Atomic Rider Dispatch & OTP Verification</footer>
+  <div id="toast"></div>
+
+  <script type="module">
+    import {
+      db, HOLD_DURATION_MS, MAX_OTP_ATTEMPTS, isFirebaseConfigured,
+      collection, doc, getDoc, updateDoc, onSnapshot, runTransaction,
+      getStoreSlug, escapeHtml, formatTimeLeft, formatClock, showToast, statusBadgeHtml, playAlertTune
+    } from "./firebase-config.js";
+
+    if (!isFirebaseConfigured()) {
+      document.getElementById("configWarn").style.display = "block";
+    }
+
+    const slug = getStoreSlug();
+    const SESSION_KEY = `kreon_rider_session_${slug}`;
+    let storeData = null;
+    let currentRider = null;
+    let ordersList = [];
+    let knownReadyIds = new Set();
+    let firstLoadDone = false;
+
+    if (!slug) {
+      document.getElementById("storeErrorBox").style.display = "block";
+    } else {
+      bootRider();
+    }
+
+    async function bootRider() {
+      const snap = await getDoc(doc(db, "stores", slug));
+      if (!snap.exists()) {
+        document.getElementById("storeErrorBox").style.display = "block";
+        return;
+      }
+      storeData = { id: snap.id, ...snap.data() };
+      document.getElementById("gateStoreTitle").textContent = `${storeData.name} — Rider Login`;
+      document.getElementById("topShopName").textContent = `${storeData.name} (Rider)`;
+
+      const saved = sessionStorage.getItem(SESSION_KEY);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          const match = (storeData.riders || []).find(r => r.id === parsed.id && r.passcode === parsed.passcode);
+          if (match) { enterWorkspace(match); return; }
+        } catch (e) {}
+      }
+      document.getElementById("riderAuthGate").style.display = "block";
+    }
+
+    function enterWorkspace(rider) {
+      currentRider = rider;
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(rider));
+      document.getElementById("riderAuthGate").style.display = "none";
+      document.getElementById("riderWorkspace").style.display = "block";
+      document.getElementById("riderNameBadge").textContent = rider.name;
+      document.getElementById("riderNameBadge").style.display = "inline-flex";
+      document.getElementById("btnRiderLogout").style.display = "inline-flex";
+
+      onSnapshot(doc(db, "stores", slug), (snap) => {
+        if (!snap.exists()) return;
+        storeData = { id: snap.id, ...snap.data() };
+      });
+
+      onSnapshot(collection(db, "stores", slug, "orders"), (snap) => {
+        ordersList = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        ordersList.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+        const readyNow = ordersList.filter(o => o.status === "ready_for_pickup");
+        if (firstLoadDone) {
+          const hasNew = readyNow.some(o => !knownReadyIds.has(o.docId));
+          if (hasNew && document.getElementById("soundToggle").checked) {
+            playAlertTune(storeData?.alertTone || "urgent");
+            showToast("Naya order pickup ke liye ready hai!");
+          }
+        }
+        knownReadyIds = new Set(readyNow.map(o => o.docId));
+        firstLoadDone = true;
+
+        renderAvailableQueue();
+        renderMyDeliveries();
+      });
+
+      // 1-sec timer updates ONLY the available queue timers (never touches OTP input box!)
+      setInterval(() => {
+        const hasAnyLock = ordersList.some(o => o.status === "ready_for_pickup" && o.lockRiderId);
+        if (hasAnyLock) renderAvailableQueue();
+      }, 1000);
+    }
+
+    document.getElementById("btnRiderLogin").addEventListener("click", async () => {
+      const phone = document.getElementById("rdPhone").value.trim();
+      const pass = document.getElementById("rdPass").value.trim();
+      const snap = await getDoc(doc(db, "stores", slug));
+      if (!snap.exists()) return;
+      const rd = (snap.data().riders || []).find(r => String(r.phone).trim() === phone && String(r.passcode).trim() === pass);
+      if (rd) {
+        document.getElementById("riderAuthErr").textContent = "";
+        enterWorkspace(rd);
+      } else {
+        document.getElementById("riderAuthErr").textContent = "Galat Mobile Number ya Passcode!";
+      }
+    });
+
+    document.getElementById("btnRiderLogout").addEventListener("click", () => {
+      sessionStorage.removeItem(SESSION_KEY);
+      window.location.reload();
+    });
+
+    // ATOMIC 2-MINUTE HOLD TRANSACTION (Prevents 2 riders grabbing the same order)
+    async function atomicHoldOrder(orderId) {
+      const orderRef = doc(db, "stores", slug, "orders", orderId);
+      try {
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(orderRef);
+          if (!snap.exists()) throw new Error("Order nahi mila.");
+          const o = snap.data();
+          const now = Date.now();
+
+          if (o.status !== "ready_for_pickup") {
+            throw new Error("Ye order ab pickup ke liye available nahi hai.");
+          }
+          if (o.lockRiderId && o.lockRiderId !== currentRider.id && (o.lockExpiresAt || 0) > now) {
+            throw new Error(`Locked! ${o.lockRiderName} ne ise 2 min hold kiya hai (${formatTimeLeft(o.lockExpiresAt - now)} left).`);
+          }
+
+          tx.update(orderRef, {
+            lockRiderId: currentRider.id,
+            lockRiderName: currentRider.name,
+            lockExpiresAt: now + HOLD_DURATION_MS
+          });
+        });
+        showToast("2-Minute Hold activated! Dusra rider ab accept nahi kar sakta.");
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function atomicConfirmLock(orderId) {
+      const orderRef = doc(db, "stores", slug, "orders", orderId);
+      try {
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(orderRef);
+          if (!snap.exists()) throw new Error("Order nahi mila.");
+          const o = snap.data();
+          const now = Date.now();
+
+          if (o.status !== "ready_for_pickup") throw new Error("Order pehle hi assign ho chuka hai.");
+          if (o.lockRiderId !== currentRider.id || (o.lockExpiresAt || 0) <= now) {
+            throw new Error("2-minute hold expire ho gaya! Dobara Hold karein.");
+          }
+
+          tx.update(orderRef, {
+            status: "assigned",
+            assignedRiderId: currentRider.id,
+            assignedRiderName: currentRider.name,
+            lockRiderId: null,
+            lockRiderName: "",
+            lockExpiresAt: 0
+          });
+        });
+        showToast("Delivery confirmed! Store se medicine pickup karein.");
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function atomicReleaseHold(orderId) {
+      const orderRef = doc(db, "stores", slug, "orders", orderId);
+      try {
+        await runTransaction(db, async (tx) => {
+          const snap = await tx.get(orderRef);
+          if (!snap.exists()) return;
+          const o = snap.data();
+          if (o.lockRiderId === currentRider.id) {
+            tx.update(orderRef, { lockRiderId: null, lockRiderName: "", lockExpiresAt: 0 });
+          }
+        });
+        showToast("Hold release kar diya gaya.");
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function markPickedUp(orderId) {
+      await updateDoc(doc(db, "stores", slug, "orders", orderId), { status: "out_for_delivery" });
+      showToast("Out for Delivery! Customer se 4-digit OTP lekar close karein.");
+    }
+
+    async function verifyOTPAndDeliver(orderId) {
+      const inp = document.getElementById(`otpInput-${orderId}`);
+      const entered = (inp ? inp.value : "").trim();
+      if (!/^\d{4}$/.test(entered)) return showToast("4-digit numeric OTP enter karein!");
+
+      const orderRef = doc(db, "stores", slug, "orders", orderId);
+      const storeRef = doc(db, "stores", slug);
+
+      try {
+        const result = await runTransaction(db, async (tx) => {
+          const oSnap = await tx.get(orderRef);
+          if (!oSnap.exists()) throw new Error("Order nahi mila");
+          const o = oSnap.data();
+
+          if (o.assignedRiderId !== currentRider.id || o.status !== "out_for_delivery") {
+            throw new Error("Order delivery verification ke liye valid nahi hai");
+          }
+          if ((o.otpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
+            throw new Error("5 wrong attempts poore ho chuke hain! Store Admin se new OTP mangwayein.");
+          }
+
+          if (entered !== String(o.deliveryOtp)) {
+            const nextTries = (o.otpAttempts || 0) + 1;
+            tx.update(orderRef, { otpAttempts: nextTries });
+            return { ok: false, left: MAX_OTP_ATTEMPTS - nextTries };
+          }
+
+          // OTP Matched — close delivery and increment rider delivered count
+          const sSnap = await tx.get(storeRef);
+          if (sSnap.exists()) {
+            const riders = (sSnap.data().riders || []).map(r =>
+              r.id === currentRider.id ? { ...r, deliveredCount: (r.deliveredCount || 0) + 1 } : r
+            );
+            tx.update(storeRef, { riders, updatedAt: Date.now() });
+          }
+
+          tx.update(orderRef, {
+            status: "delivered",
+            otpVerified: true,
+            deliveredAt: Date.now()
+          });
+          return { ok: true };
+        });
+
+        if (!result.ok) {
+          showToast(`Galat OTP! Customer se sahi 4-digit OTP poochein (${result.left} tries left).`);
+        } else {
+          playAlertTune("soft");
+          showToast("OTP Verified! Delivery successfully completed.");
+        }
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    function renderAvailableQueue() {
+      const now = Date.now();
+      const ready = ordersList.filter(o => o.status === "ready_for_pickup");
+      document.getElementById("availCountPill").textContent = `${ready.length} Ready`;
+      const box = document.getElementById("riderAvailableList");
+
+      if (!ready.length) {
+        box.innerHTML = `<div class="empty-state">Abhi koi pickup-ready order nahi hai.</div>`;
+        return;
+      }
+
+      box.innerHTML = ready.map(o => {
+        const isLocked = Boolean(o.lockRiderId && (o.lockExpiresAt || 0) > now);
+        const lockedByMe = isLocked && o.lockRiderId === currentRider.id;
+        const lockedByOther = isLocked && o.lockRiderId !== currentRider.id;
+        const timeLeft = isLocked ? formatTimeLeft(o.lockExpiresAt - now) : "";
+
+        return `
+          <div class="order-card ${lockedByMe ? "locked-mine" : lockedByOther ? "locked-other" : ""}">
+            <div class="order-top">
+              <div>
+                <strong>${escapeHtml(o.orderCode)}</strong> • ₹${o.total} (${escapeHtml(o.paymentMode)})
+                <div style="font-size:12px; color:var(--muted);">${escapeHtml(o.address)} • ${escapeHtml(o.zoneLabel)}</div>
+              </div>
+              ${lockedByMe ? `<span class="timer-pill">YOUR HOLD: ${timeLeft}</span>` : ""}
+              ${lockedByOther ? `<span class="pill pill-red">Locked by ${escapeHtml(o.lockRiderName)} (${timeLeft})</span>` : ""}
+              ${!isLocked ? `<span class="pill pill-green">Open to Hold</span>` : ""}
+            </div>
+            <div style="font-size:12.5px; margin-bottom:10px;">
+              Customer: <b>${escapeHtml(o.customerName)}</b> • ${(o.items || []).length} item(s)
+            </div>
+
+            ${!isLocked ? `<button class="btn btn-amber btn-block" data-hold="${escapeHtml(o.docId)}">Hold & Review (2 Min Lock)</button>` : ""}
+            ${lockedByMe ? `
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-emerald" style="flex:1;" data-confirm="${escapeHtml(o.docId)}">Confirm & Accept</button>
+                <button class="btn btn-outline" data-release="${escapeHtml(o.docId)}">Release</button>
+              </div>
+            ` : ""}
+            ${lockedByOther ? `<button class="btn btn-outline btn-block" disabled>Dusra Rider Hold Kiye Hue Hai (${timeLeft})</button>` : ""}
+          </div>
+        `;
+      }).join("");
+
+      box.querySelectorAll("[data-hold]").forEach(b => b.addEventListener("click", () => atomicHoldOrder(b.getAttribute("data-hold"))));
+      box.querySelectorAll("[data-confirm]").forEach(b => b.addEventListener("click", () => atomicConfirmLock(b.getAttribute("data-confirm"))));
+      box.querySelectorAll("[data-release]").forEach(b => b.addEventListener("click", () => atomicReleaseHold(b.getAttribute("data-release"))));
+    }
+
+    function renderMyDeliveries() {
+      const mine = ordersList.filter(o =>
+        o.assignedRiderId === currentRider.id && ["assigned", "out_for_delivery", "delivered"].includes(o.status)
+      );
+      const box = document.getElementById("riderMyDeliveriesList");
+
+      if (!mine.length) {
+        box.innerHTML = `<div class="empty-state">Aapke paas abhi koi assigned delivery nahi hai.</div>`;
+        return;
+      }
+
+      box.innerHTML = mine.map(o => `
+        <div class="order-card ${o.status === "delivered" ? "delivered" : ""}">
+          <div class="order-top">
+            <div>
+              <strong>${escapeHtml(o.orderCode)}</strong> • ₹${o.total} (${escapeHtml(o.paymentMode)})
+              <div style="font-size:12px; color:var(--muted);">Customer: ${escapeHtml(o.customerName)} • <a href="tel:${escapeHtml(o.customerPhone)}" style="color:var(--blue); font-weight:700;">${escapeHtml(o.customerPhone)}</a></div>
+              <div style="font-size:12px; color:var(--navy-900);">${escapeHtml(o.address)}</div>
+            </div>
+            <div>${statusBadgeHtml(o.status)}</div>
+          </div>
+
+          ${o.status === "assigned" ? `
+            <button class="btn btn-blue btn-block" data-pickup="${escapeHtml(o.docId)}">Order Picked Up from Store</button>
+          ` : ""}
+
+          ${o.status === "out_for_delivery" ? `
+            <div class="otp-input-row">
+              <div style="flex:1; min-width:165px;">
+                <div style="font-size:12.5px; font-weight:800; color:var(--navy-900);">Customer 4-Digit Delivery OTP</div>
+                <div style="font-size:11px; color:var(--muted);">Medicine hand over karke OTP verify karein (${MAX_OTP_ATTEMPTS - (o.otpAttempts || 0)} tries left)</div>
+              </div>
+              <input type="tel" maxlength="4" id="otpInput-${escapeHtml(o.docId)}" class="otp-input-single" placeholder="••••" />
+              <button class="btn btn-emerald" data-verify-otp="${escapeHtml(o.docId)}">Verify OTP & Deliver</button>
+            </div>
+          ` : ""}
+
+          ${o.status === "delivered" ? `
+            <div style="font-size:12px; color:var(--emerald); font-weight:800;">
+              OTP Verified & Delivered at ${formatClock(o.deliveredAt)}
+            </div>
+          ` : ""}
+        </div>
+      `).join("");
+
+      box.querySelectorAll("[data-pickup]").forEach(b => b.addEventListener("click", () => markPickedUp(b.getAttribute("data-pickup"))));
+      box.querySelectorAll("[data-verify-otp]").forEach(b => {
+        const oid = b.getAttribute("data-verify-otp");
+        b.addEventListener("click", () => verifyOTPAndDeliver(oid));
+        const inp = document.getElementById(`otpInput-${oid}`);
+        if (inp) {
+          inp.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") verifyOTPAndDeliver(oid);
+          });
+        }
+      });
+    }
+  </script>
+</body>
+</html>

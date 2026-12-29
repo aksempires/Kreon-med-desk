@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Staff Panel — Kreon Med Desk</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">ST</div>
+        <div>
+          <div class="brand-title" id="topShopName">Staff Counter Panel</div>
+          <div class="brand-sub">Stock Search • Accept • Out of Stock Reject</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="staffNameBadge" class="pill pill-gold" style="display:none"></span>
+        <button id="btnStaffLogout" class="btn btn-ghost btn-sm" style="display:none">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="configWarn" class="alert-banner" style="display:none">
+      Firebase config set nahi hai. Please <code>firebase-config.js</code> update karein.
+    </div>
+
+    <div id="storeErrorBox" class="card" style="display:none; text-align:center;">
+      <div class="card-title">Store Not Found</div>
+      <div class="card-sub">URL me sahi <code>?store=slug</code> parameter hona zaroori hai.</div>
+    </div>
+
+    <!-- STRICT STAFF LOGIN LOCK -->
+    <section id="staffAuthGate" class="auth-box" style="display:none">
+      <div class="card-title" id="gateStoreTitle">Staff Login</div>
+      <div class="card-sub" style="margin-bottom:16px;">Admin dwara diya gaya Staff Mobile Number aur Passcode dalein.</div>
+      <div class="form-group">
+        <label class="form-label">Staff Mobile Number</label>
+        <input type="tel" id="stPhone" placeholder="10-digit mobile" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Staff Passcode</label>
+        <input type="password" id="stPass" placeholder="Passcode" />
+      </div>
+      <button id="btnStaffLogin" class="btn btn-primary btn-block">Login to Staff Counter</button>
+      <div id="staffAuthErr" style="color:var(--red); font-size:12px; font-weight:700; margin-top:10px;"></div>
+    </section>
+
+    <!-- STAFF WORKSPACE -->
+    <section id="staffWorkspace" style="display:none">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Store Inventory Live Search (Rack / Stock Check)</div>
+            <div class="card-sub">Order aate hi medicine yaha search karein aur stock toggle karein</div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <label style="font-size:12px; font-weight:700; display:flex; align-items:center; gap:5px; cursor:pointer;">
+              <input type="checkbox" id="soundToggle" checked /> Order Alert Sound
+            </label>
+            <button id="btnTestSound" class="btn btn-outline btn-sm" type="button">Test Sound</button>
+          </div>
+        </div>
+        <input type="text" id="staffInvSearch" placeholder="Medicine name, salt ya rack number search karein..." />
+        <div id="staffInvResults" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Incoming & Active Orders</div>
+            <div class="card-sub">Har item ko Available / Out of Stock mark karke Accept ya Reject karein</div>
+          </div>
+          <span id="pendingCountPill" class="pill pill-amber">0 Pending</span>
+        </div>
+        <div id="staffOrdersList"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer-bar">Kreon Med Desk • Staff Verification & Dispatch Desk</footer>
+  <div id="toast"></div>
+
+  <script type="module">
+    import {
+      db, isFirebaseConfigured, collection, doc, getDoc, updateDoc, onSnapshot,
+      getStoreSlug, escapeHtml, formatClock, showToast, statusBadgeHtml, playAlertTune
+    } from "./firebase-config.js";
+
+    if (!isFirebaseConfigured()) {
+      document.getElementById("configWarn").style.display = "block";
+    }
+
+    const slug = getStoreSlug();
+    const SESSION_KEY = `kreon_staff_session_${slug}`;
+    let storeData = null;
+    let currentStaff = null;
+    let ordersList = [];
+    let knownPendingIds = new Set();
+    let firstLoadDone = false;
+
+    if (!slug) {
+      document.getElementById("storeErrorBox").style.display = "block";
+    } else {
+      bootStaff();
+    }
+
+    async function bootStaff() {
+      const snap = await getDoc(doc(db, "stores", slug));
+      if (!snap.exists()) {
+        document.getElementById("storeErrorBox").style.display = "block";
+        return;
+      }
+      storeData = { id: snap.id, ...snap.data() };
+      document.getElementById("gateStoreTitle").textContent = `${storeData.name} — Staff Login`;
+      document.getElementById("topShopName").textContent = `${storeData.name} (Staff)`;
+
+      const saved = sessionStorage.getItem(SESSION_KEY);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          const match = (storeData.staff || []).find(s => s.id === parsed.id && s.passcode === parsed.passcode);
+          if (match) { enterWorkspace(match); return; }
+        } catch (e) {}
+      }
+      document.getElementById("staffAuthGate").style.display = "block";
+    }
+
+    function enterWorkspace(staff) {
+      currentStaff = staff;
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(staff));
+      document.getElementById("staffAuthGate").style.display = "none";
+      document.getElementById("staffWorkspace").style.display = "block";
+      document.getElementById("staffNameBadge").textContent = staff.name;
+      document.getElementById("staffNameBadge").style.display = "inline-flex";
+      document.getElementById("btnStaffLogout").style.display = "inline-flex";
+
+      onSnapshot(doc(db, "stores", slug), (snap) => {
+        if (!snap.exists()) return;
+        storeData = { id: snap.id, ...snap.data() };
+        renderInventorySearch();
+        renderOrders();
+      });
+
+      onSnapshot(collection(db, "stores", slug, "orders"), (snap) => {
+        ordersList = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        ordersList.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+        const pendingNow = ordersList.filter(o => o.status === "pending_staff");
+        if (firstLoadDone) {
+          const hasNew = pendingNow.some(o => !knownPendingIds.has(o.docId));
+          if (hasNew && document.getElementById("soundToggle").checked) {
+            playAlertTune(storeData.alertTone || "bell");
+            showToast("Naya medicine order aaya hai!");
+          }
+        }
+        knownPendingIds = new Set(pendingNow.map(o => o.docId));
+        firstLoadDone = true;
+        renderOrders();
+      });
+    }
+
+    document.getElementById("btnStaffLogin").addEventListener("click", async () => {
+      const phone = document.getElementById("stPhone").value.trim();
+      const pass = document.getElementById("stPass").value.trim();
+      const snap = await getDoc(doc(db, "stores", slug));
+      if (!snap.exists()) return;
+      const st = (snap.data().staff || []).find(s => String(s.phone).trim() === phone && String(s.passcode).trim() === pass);
+      if (st) {
+        document.getElementById("staffAuthErr").textContent = "";
+        enterWorkspace(st);
+      } else {
+        document.getElementById("staffAuthErr").textContent = "Galat Mobile Number ya Passcode!";
+      }
+    });
+
+    document.getElementById("btnStaffLogout").addEventListener("click", () => {
+      sessionStorage.removeItem(SESSION_KEY);
+      window.location.reload();
+    });
+
+    document.getElementById("btnTestSound").addEventListener("click", () => {
+      playAlertTune(storeData?.alertTone || "bell");
+    });
+
+    function renderInventorySearch() {
+      const q = (document.getElementById("staffInvSearch").value || "").toLowerCase().trim();
+      const box = document.getElementById("staffInvResults");
+      if (!q) {
+        box.innerHTML = `<div style="font-size:12px; color:var(--muted);">Medicine ka naam ya salt type karke store rack & stock check karein.</div>`;
+        return;
+      }
+      const matches = (storeData.catalog || []).filter(m =>
+        m.name.toLowerCase().includes(q) || (m.salt || "").toLowerCase().includes(q)
+      );
+      if (!matches.length) {
+        box.innerHTML = `<div style="font-size:12.5px; color:var(--red); font-weight:700;">"${escapeHtml(q)}" store inventory me nahi mila.</div>`;
+        return;
+      }
+      box.innerHTML = matches.map(m => `
+        <div class="verify-row">
+          <div>
+            <strong style="font-size:13px;">${escapeHtml(m.name)}</strong>
+            <div style="font-size:11.5px; color:var(--muted);">${escapeHtml(m.salt || "")} • ₹${m.price}</div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            ${m.inStock ? `<span class="pill pill-green">In Stock</span>` : `<span class="pill pill-red">Out of Stock</span>`}
+            <button class="btn btn-outline btn-sm" data-toggle-stock="${escapeHtml(m.id)}">${m.inStock ? "Mark OOS" : "Mark In Stock"}</button>
+          </div>
+        </div>
+      `).join("");
+
+      box.querySelectorAll("[data-toggle-stock]").forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-toggle-stock");
+        const catalog = (storeData.catalog || []).map(x => x.id === id ? { ...x, inStock: !x.inStock } : x);
+        await updateDoc(doc(db, "stores", slug), { catalog, updatedAt: Date.now() });
+        showToast("Store stock updated");
+      }));
+    }
+
+    document.getElementById("staffInvSearch").addEventListener("input", renderInventorySearch);
+
+    function renderOrders() {
+      const pendingCount = ordersList.filter(o => o.status === "pending_staff").length;
+      document.getElementById("pendingCountPill").textContent = `${pendingCount} Pending`;
+
+      const box = document.getElementById("staffOrdersList");
+      if (!ordersList.length) {
+        box.innerHTML = `<div class="empty-state">Abhi koi order nahi aaya hai.</div>`;
+        return;
+      }
+
+      box.innerHTML = ordersList.map(o => {
+        const isPending = o.status === "pending_staff";
+        return `
+          <div class="order-card ${o.status === "delivered" ? "delivered" : ""}">
+            <div class="order-top">
+              <div>
+                <strong>${escapeHtml(o.orderCode)}</strong> • ${escapeHtml(o.customerName)} (${escapeHtml(o.customerPhone)}) • ${formatClock(o.createdAt)}
+                <div style="font-size:12px; color:var(--muted);">${escapeHtml(o.address)} • ${escapeHtml(o.zoneLabel)} • Total ₹${o.total} (${escapeHtml(o.paymentMode)})</div>
+              </div>
+              <div>${statusBadgeHtml(o.status)}</div>
+            </div>
+
+            ${(o.items || []).map((it, idx) => {
+              const cat = (storeData.catalog || []).find(c => c.id === it.id);
+              const rack = cat ? cat.salt : "";
+              return `
+                <div class="verify-row">
+                  <div>
+                    <strong style="font-size:13px;">${escapeHtml(it.name)} × ${it.qty}</strong>
+                    <div style="font-size:11.5px; color:var(--muted);">${escapeHtml(rack)} • ₹${it.price * it.qty}</div>
+                  </div>
+                  ${isPending ? `
+                    <div style="display:flex; gap:6px;">
+                      <button class="btn btn-sm ${it.staffCheck === "available" ? "btn-emerald" : "btn-outline"}" data-chk-oid="${escapeHtml(o.docId)}" data-chk-idx="${idx}" data-chk-val="available">Available</button>
+                      <button class="btn btn-sm ${it.staffCheck === "oos" ? "btn-red" : "btn-outline"}" data-chk-oid="${escapeHtml(o.docId)}" data-chk-idx="${idx}" data-chk-val="oos">Out of Stock</button>
+                    </div>
+                  ` : `
+                    <span class="pill ${it.staffCheck === "oos" ? "pill-red" : "pill-green"}">${it.staffCheck === "oos" ? "Out of Stock" : "Available"}</span>
+                  `}
+                </div>
+              `;
+            }).join("")}
+
+            ${isPending ? `
+              <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center;">
+                <input type="text" id="rejNote-${escapeHtml(o.docId)}" placeholder="Optional out-of-stock note" style="flex:1; min-width:180px;" />
+                <button class="btn btn-emerald" data-accept-oid="${escapeHtml(o.docId)}">Accept & Send to Riders</button>
+                <button class="btn btn-red" data-reject-oid="${escapeHtml(o.docId)}">Reject (Out of Stock)</button>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      }).join("");
+
+      box.querySelectorAll("[data-chk-oid]").forEach(b => b.addEventListener("click", async () => {
+        const oid = b.getAttribute("data-chk-oid");
+        const idx = Number(b.getAttribute("data-chk-idx"));
+        const val = b.getAttribute("data-chk-val");
+        const ord = ordersList.find(x => x.docId === oid);
+        if (!ord || ord.status !== "pending_staff") return;
+        const items = ord.items.map((it, i) => i === idx ? { ...it, staffCheck: val } : it);
+        await updateDoc(doc(db, "stores", slug, "orders", oid), { items });
+      }));
+
+      box.querySelectorAll("[data-accept-oid]").forEach(b => b.addEventListener("click", async () => {
+        const oid = b.getAttribute("data-accept-oid");
+        const ord = ordersList.find(x => x.docId === oid);
+        if (!ord) return;
+        if ((ord.items || []).some(i => i.staffCheck === "oos")) {
+          return showToast("Koi item Out of Stock marked hai! Pehle Available karein ya Reject karein.");
+        }
+        const items = (ord.items || []).map(i => ({ ...i, staffCheck: "available" }));
+        await updateDoc(doc(db, "stores", slug, "orders", oid), {
+          items,
+          status: "ready_for_pickup",
+          verifiedByStaff: currentStaff.name
+        });
+        showToast(`Order ${ord.orderCode} accepted & dispatched to riders!`);
+      }));
+
+      box.querySelectorAll("[data-reject-oid]").forEach(b => b.addEventListener("click", async () => {
+        const oid = b.getAttribute("data-reject-oid");
+        const ord = ordersList.find(x => x.docId === oid);
+        if (!ord) return;
+        const oosItems = (ord.items || []).filter(i => i.staffCheck === "oos");
+        const customNote = (document.getElementById(`rejNote-${oid}`)?.value || "").trim();
+        const reason = customNote || (oosItems.length ? `Out of Stock: ${oosItems.map(i => i.name).join(", ")}` : "Item Out of Stock in store");
+
+        // Sync out of stock items back to catalog
+        if (oosItems.length) {
+          const oosIds = new Set(oosItems.map(i => i.id));
+          const catalog = (storeData.catalog || []).map(m => oosIds.has(m.id) ? { ...m, inStock: false } : m);
+          await updateDoc(doc(db, "stores", slug), { catalog, updatedAt: Date.now() });
+        }
+
+        await updateDoc(doc(db, "stores", slug, "orders", oid), {
+          status: "rejected_oos",
+          rejectReason: reason,
+          verifiedByStaff: currentStaff.name
+        });
+        showToast(`Order ${ord.orderCode} rejected (Out of Stock)`);
+      }));
+    }
+  </script>
+</body>
+</html>

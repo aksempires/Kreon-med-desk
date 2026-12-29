@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kreon Med Desk — Online Medicine Ordering</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" id="topBrandIcon">M+</div>
+        <div>
+          <div class="brand-title" id="topShopName">Kreon Med Desk</div>
+          <div class="brand-sub">OTP Verified Home Delivery</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btnScrollOrders" class="btn btn-ghost btn-sm">My Orders & OTP</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="configWarn" class="alert-banner" style="display:none">
+      Firebase config abhi set nahi hai. Please <code>firebase-config.js</code> update karein.
+    </div>
+
+    <div id="storeMissingBox" class="card" style="display:none; text-align:center; padding:30px 18px;">
+      <div class="card-title" id="missingTitle">Medical Store Select Karein</div>
+      <div class="card-sub" id="missingSub" style="margin:8px 0 14px;">Sahi store link open karein (example: <code>?store=sharma-medicos</code>).</div>
+    </div>
+
+    <div id="storefrontApp" style="display:none">
+      <div id="shopHeroContainer"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Medicines & Healthcare Catalog</div>
+            <div class="card-sub" id="deliveryPolicySummary"></div>
+          </div>
+          <div style="width:min(340px, 100%);">
+            <input type="text" id="custSearchInput" placeholder="Search medicine, salt, tablet..." />
+          </div>
+        </div>
+        <div id="customerMedGrid" class="med-grid"></div>
+      </div>
+
+      <div class="card" id="ordersSection">
+        <div class="card-header">
+          <div>
+            <div class="card-title">My Live Orders & 4-Digit Delivery OTP</div>
+            <div class="card-sub">Delivery ke samay medicine check karne ke baad hi Rider ko 4-digit OTP batayein</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <input type="tel" id="trackPhoneInput" placeholder="Mobile se track karein" style="width:170px;" />
+            <button id="btnTrackByPhone" class="btn btn-primary btn-sm">Track</button>
+          </div>
+        </div>
+        <div id="customerOrdersList"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Floating Cart Bar -->
+  <div id="cartBar" class="cart-bar">
+    <div>
+      <div style="font-size:13px; font-weight:800;" id="cartBarCount">0 items</div>
+      <div style="font-size:11.5px; color:var(--gold-soft);" id="cartBarTotal">₹0</div>
+    </div>
+    <button id="btnOpenCheckout" class="btn btn-gold btn-sm">Checkout</button>
+  </div>
+
+  <!-- Checkout Modal -->
+  <div id="checkoutModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="card-header">
+        <div class="card-title">Confirm Medicine Order</div>
+        <button id="btnCloseCheckout" class="btn btn-outline btn-sm">Close</button>
+      </div>
+      <div id="checkoutCartItems" style="margin-bottom:12px;"></div>
+
+      <div class="form-group">
+        <label class="form-label">Customer Name *</label>
+        <input type="text" id="chkName" placeholder="Full Name" />
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label class="form-label">Mobile Number *</label>
+          <input type="tel" id="chkPhone" placeholder="10-digit mobile" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Delivery Distance / Zone *</label>
+          <select id="chkZone"></select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Full Delivery Address *</label>
+        <textarea id="chkAddress" rows="2" placeholder="House/Ward No., Landmark, Area..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Payment Mode</label>
+        <select id="chkPayment">
+          <option value="COD">Cash on Delivery (COD)</option>
+          <option value="UPI on Delivery">UPI on Delivery</option>
+          <option value="Prepaid UPI">Prepaid UPI</option>
+        </select>
+      </div>
+
+      <div id="checkoutPriceBox" style="background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px; font-size:13px;"></div>
+      <div style="font-size:11.5px; color:var(--emerald); font-weight:700; margin-bottom:10px;">
+        Order place hote hi ek 4-digit Delivery OTP generate hoga jo delivery verify karne ke liye zaroori hoga.
+      </div>
+      <button id="btnPlaceOrder" class="btn btn-emerald btn-block">Place Medicine Order</button>
+    </div>
+  </div>
+
+  <footer class="footer-bar">Kreon Med Desk • Safe OTP Verified Medicine Delivery</footer>
+  <div id="toast"></div>
+
+  <script type="module">
+    import {
+      db, isFirebaseConfigured, collection, doc, setDoc, onSnapshot, query, where,
+      getStoreSlug, escapeHtml, generateOTP, generateOrderCode, formatClock, showToast, statusBadgeHtml
+    } from "./firebase-config.js";
+
+    if (!isFirebaseConfigured()) {
+      document.getElementById("configWarn").style.display = "block";
+    }
+
+    const slug = getStoreSlug();
+    let storeData = null;
+    let cart = [];
+    let trackedPhone = localStorage.getItem(`kreon_med_phone_${slug}`) || "";
+    let unsubOrders = null;
+
+    if (!slug) {
+      document.getElementById("storeMissingBox").style.display = "block";
+    } else {
+      initStorefront();
+    }
+
+    function initStorefront() {
+      if (trackedPhone) {
+        document.getElementById("trackPhoneInput").value = trackedPhone;
+      }
+
+      onSnapshot(doc(db, "stores", slug), (snap) => {
+        if (!snap.exists()) {
+          document.getElementById("storefrontApp").style.display = "none";
+          document.getElementById("storeMissingBox").style.display = "block";
+          document.getElementById("missingTitle").textContent = "Store Not Found";
+          document.getElementById("missingSub").textContent = `Store "${slug}" database me nahi mila.`;
+          return;
+        }
+        storeData = { id: snap.id, ...snap.data() };
+        if (storeData.active === false) {
+          document.getElementById("storefrontApp").style.display = "none";
+          document.getElementById("storeMissingBox").style.display = "block";
+          document.getElementById("missingTitle").textContent = "Store Temporarily Paused";
+          document.getElementById("missingSub").textContent = "Ye medical store abhi orders accept nahi kar raha hai.";
+          return;
+        }
+
+        document.getElementById("storeMissingBox").style.display = "none";
+        document.getElementById("storefrontApp").style.display = "block";
+        document.title = `${storeData.name} — Online Medicine Delivery`;
+        document.getElementById("topShopName").textContent = storeData.name;
+        document.getElementById("topBrandIcon").textContent = storeData.name.slice(0, 2).toUpperCase();
+
+        renderHero();
+        renderCatalog();
+        renderCartBar();
+      });
+
+      if (trackedPhone) subscribeCustomerOrders(trackedPhone);
+    }
+
+    function renderHero() {
+      const s = storeData;
+      const logoHtml = s.logo
+        ? `<img src="${s.logo}" class="shop-logo" alt="Logo" />`
+        : `<div class="shop-logo">${escapeHtml(s.name.slice(0, 2).toUpperCase())}</div>`;
+
+      const bannerHtml = s.banner
+        ? `<img src="${s.banner}" class="shop-banner-img" alt="Banner" />`
+        : `<div style="height:160px; background:linear-gradient(120deg,#070e1a,#152544,#065f46);"></div>`;
+
+      document.getElementById("shopHeroContainer").innerHTML = `
+        <div class="shop-hero">
+          ${bannerHtml}
+          <div class="shop-hero-content">
+            ${logoHtml}
+            <div class="shop-meta">
+              <h1>${escapeHtml(s.name)}</h1>
+              <p>${escapeHtml(s.tagline || "")}</p>
+              <small>${escapeHtml(s.address || "")} ${s.phone ? "• " + escapeHtml(s.phone) : ""}</small>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const del = s.delivery || { baseFee: 25, freeAbove: 0, packingFee: 0 };
+      const freeTxt = del.freeAbove > 0 ? `Free delivery above ₹${del.freeAbove}` : `Base delivery ₹${del.baseFee}`;
+      document.getElementById("deliveryPolicySummary").textContent = `${freeTxt} • Packing ₹${del.packingFee || 0} • 4-Digit OTP verified delivery`;
+    }
+
+    function renderCatalog() {
+      const q = (document.getElementById("custSearchInput").value || "").toLowerCase().trim();
+      const catalog = (storeData.catalog || []).filter(m =>
+        !q || m.name.toLowerCase().includes(q) || (m.salt || "").toLowerCase().includes(q)
+      );
+      const grid = document.getElementById("customerMedGrid");
+
+      if (!catalog.length) {
+        grid.innerHTML = `<div class="empty-state">Koi medicine nahi mili.</div>`;
+        return;
+      }
+
+      grid.innerHTML = catalog.map(m => {
+        const cItem = cart.find(c => c.id === m.id);
+        const qty = cItem ? cItem.qty : 0;
+        return `
+          <div class="med-card">
+            <div class="med-img-wrap">
+              ${m.img ? `<img src="${m.img}" alt="${escapeHtml(m.name)}" />` : `<div class="med-placeholder">Rx</div>`}
+              <div class="med-badges">
+                ${m.rx ? `<span class="pill pill-amber">Rx</span>` : `<span></span>`}
+                ${m.inStock ? `<span class="pill pill-green">In Stock</span>` : `<span class="pill pill-red">Out of Stock</span>`}
+              </div>
+            </div>
+            <div class="med-body">
+              <div class="med-name">${escapeHtml(m.name)}</div>
+              <div class="med-salt">${escapeHtml(m.salt || "Healthcare Item")}</div>
+              <div class="med-footer">
+                <div class="med-price">₹${m.price}</div>
+                ${!m.inStock
+                  ? `<button class="btn btn-outline btn-sm" disabled>Unavailable</button>`
+                  : qty === 0
+                    ? `<button class="btn btn-primary btn-sm" data-cart-add="${escapeHtml(m.id)}">+ Add</button>`
+                    : `<div style="display:flex; align-items:center; gap:6px;">
+                         <button class="btn btn-outline btn-sm" data-cart-dec="${escapeHtml(m.id)}">−</button>
+                         <strong style="min-width:18px; text-align:center;">${qty}</strong>
+                         <button class="btn btn-primary btn-sm" data-cart-add="${escapeHtml(m.id)}">+</button>
+                       </div>`
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      grid.querySelectorAll("[data-cart-add]").forEach(b =>
+        b.addEventListener("click", () => updateCart(b.getAttribute("data-cart-add"), 1))
+      );
+      grid.querySelectorAll("[data-cart-dec]").forEach(b =>
+        b.addEventListener("click", () => updateCart(b.getAttribute("data-cart-dec"), -1))
+      );
+    }
+
+    function updateCart(medId, delta) {
+      const med = (storeData.catalog || []).find(m => m.id === medId);
+      if (!med || !med.inStock) return;
+      const idx = cart.findIndex(c => c.id === medId);
+      if (idx === -1 && delta > 0) {
+        cart.push({ id: med.id, name: med.name, price: Number(med.price), qty: 1 });
+      } else if (idx !== -1) {
+        cart[idx].qty += delta;
+        if (cart[idx].qty <= 0) cart.splice(idx, 1);
+      }
+      renderCatalog();
+      renderCartBar();
+    }
+
+    function renderCartBar() {
+      const bar = document.getElementById("cartBar");
+      if (!cart.length) { bar.classList.remove("show"); return; }
+      const count = cart.reduce((s, i) => s + i.qty, 0);
+      const sub = cart.reduce((s, i) => s + i.price * i.qty, 0);
+      document.getElementById("cartBarCount").textContent = `${count} item${count > 1 ? "s" : ""} in Cart`;
+      document.getElementById("cartBarTotal").textContent = `Subtotal: ₹${sub}`;
+      bar.classList.add("show");
+    }
+
+    function updateCheckoutSummary() {
+      const del = storeData.delivery || { baseFee: 25, freeAbove: 0, packingFee: 0, zones: [] };
+      const zId = document.getElementById("chkZone").value;
+      const zone = (del.zones || []).find(z => z.id === zId) || { label: "Standard", fee: del.baseFee || 0 };
+      const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+      const free = del.freeAbove > 0 && subtotal >= del.freeAbove;
+      const delFee = free ? 0 : Number(zone.fee || 0);
+      const packFee = Number(del.packingFee || 0);
+      const total = subtotal + delFee + packFee;
+
+      document.getElementById("checkoutCartItems").innerHTML = cart.map(i => `
+        <div style="display:flex; justify-content:space-between; font-size:13px; padding:4px 0; border-bottom:1px dashed var(--border);">
+          <span>${escapeHtml(i.name)} × ${i.qty}</span>
+          <strong>₹${i.price * i.qty}</strong>
+        </div>
+      `).join("");
+
+      document.getElementById("checkoutPriceBox").innerHTML = `
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Medicines Subtotal</span><span>₹${subtotal}</span></div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;"><span>Delivery (${escapeHtml(zone.label)})</span><span>${free ? '<b style="color:var(--emerald)">FREE</b>' : '₹' + delFee}</span></div>
+        <div style="display:flex; justify-content:space-between; margin-bottom:6px;"><span>Packing Charge</span><span>₹${packFee}</span></div>
+        <div style="display:flex; justify-content:space-between; font-size:15px; font-weight:900; border-top:1px solid #cbd5e1; padding-top:6px;">
+          <span>Total Payable</span><span style="color:var(--emerald)">₹${total}</span>
+        </div>
+      `;
+    }
+
+    function subscribeCustomerOrders(phone) {
+      if (unsubOrders) unsubOrders();
+      const cleanPhone = phone.trim();
+      if (!cleanPhone) {
+        document.getElementById("customerOrdersList").innerHTML = `<div class="empty-state">Order place karein ya apna mobile number dalkar live status & OTP dekhein.</div>`;
+        return;
+      }
+      const q = query(collection(db, "stores", slug, "orders"), where("customerPhone", "==", cleanPhone));
+      unsubOrders = onSnapshot(q, (snap) => {
+        const orders = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        orders.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        const box = document.getElementById("customerOrdersList");
+        if (!orders.length) {
+          box.innerHTML = `<div class="empty-state">Is mobile number (${escapeHtml(cleanPhone)}) par abhi koi order nahi mila.</div>`;
+          return;
+        }
+        box.innerHTML = orders.map(o => `
+          <div class="order-card ${o.status === "delivered" ? "delivered" : ""}">
+            <div class="order-top">
+              <div>
+                <strong>${escapeHtml(o.orderCode)}</strong> • <span style="font-size:12px; color:var(--muted)">${formatClock(o.createdAt)}</span>
+                <div style="font-size:12.5px; margin-top:2px;">${escapeHtml(o.customerName)} (${escapeHtml(o.customerPhone)}) • ${escapeHtml(o.address)}</div>
+              </div>
+              <div>${statusBadgeHtml(o.status)}</div>
+            </div>
+            <div style="font-size:12.5px; margin-bottom:6px;">${(o.items || []).map(i => `${escapeHtml(i.name)} × ${i.qty}`).join(" • ")}</div>
+            <div style="font-size:13px; font-weight:800;">Total: ₹${o.total} <span style="font-weight:500; color:var(--muted); font-size:12px;">(${escapeHtml(o.paymentMode)} • ${escapeHtml(o.zoneLabel)})</span></div>
+            ${o.assignedRiderName ? `<div style="font-size:12px; color:var(--navy-700); margin-top:4px;">Assigned Rider: <b>${escapeHtml(o.assignedRiderName)}</b></div>` : ""}
+            ${o.status === "rejected_oos" ? `<div style="margin-top:8px; font-size:12.5px; color:var(--red); font-weight:700;">Reason: ${escapeHtml(o.rejectReason || "Out of stock")}</div>` : ""}
+
+            ${["pending_staff", "ready_for_pickup", "assigned", "out_for_delivery"].includes(o.status) ? `
+              <div class="otp-banner">
+                <div>
+                  <div style="font-size:11px; color:var(--gold-soft); font-weight:700; text-transform:uppercase;">Secure Delivery OTP</div>
+                  <div style="font-size:12px; color:#e2e8f0;">Medicine milne par Rider ko ye 4-digit OTP batayein</div>
+                </div>
+                <div class="otp-digits">${escapeHtml(o.deliveryOtp)}</div>
+              </div>
+            ` : ""}
+
+            ${o.status === "delivered" ? `
+              <div style="margin-top:8px; font-size:12px; color:var(--emerald); font-weight:800;">
+                OTP Verified & Delivered at ${formatClock(o.deliveredAt)} by ${escapeHtml(o.assignedRiderName || "Rider")}
+              </div>
+            ` : ""}
+          </div>
+        `).join("");
+      });
+    }
+
+    document.getElementById("custSearchInput").addEventListener("input", renderCatalog);
+    document.getElementById("btnScrollOrders").addEventListener("click", () => {
+      document.getElementById("ordersSection").scrollIntoView({ behavior: "smooth" });
+    });
+
+    document.getElementById("btnOpenCheckout").addEventListener("click", () => {
+      const del = storeData.delivery || { baseFee: 25, zones: [] };
+      const zones = (del.zones && del.zones.length) ? del.zones : [{ id: "std", label: "Standard Delivery", fee: del.baseFee || 0 }];
+      document.getElementById("chkZone").innerHTML = zones.map(z =>
+        `<option value="${escapeHtml(z.id)}">${escapeHtml(z.label)} — ₹${z.fee}</option>`
+      ).join("");
+      if (trackedPhone && !document.getElementById("chkPhone").value) {
+        document.getElementById("chkPhone").value = trackedPhone;
+      }
+      updateCheckoutSummary();
+      document.getElementById("checkoutModal").classList.add("open");
+    });
+
+    document.getElementById("btnCloseCheckout").addEventListener("click", () => {
+      document.getElementById("checkoutModal").classList.remove("open");
+    });
+    document.getElementById("chkZone").addEventListener("change", updateCheckoutSummary);
+
+    document.getElementById("btnTrackByPhone").addEventListener("click", () => {
+      const ph = document.getElementById("trackPhoneInput").value.trim();
+      if (!ph) return showToast("Mobile number dalein");
+      trackedPhone = ph;
+      localStorage.setItem(`kreon_med_phone_${slug}`, ph);
+      subscribeCustomerOrders(ph);
+      showToast("Orders loaded");
+    });
+
+    document.getElementById("btnPlaceOrder").addEventListener("click", async () => {
+      const name = document.getElementById("chkName").value.trim();
+      const phone = document.getElementById("chkPhone").value.trim();
+      const address = document.getElementById("chkAddress").value.trim();
+      const paymentMode = document.getElementById("chkPayment").value;
+
+      if (!name || !phone || !address) return showToast("Name, Mobile aur Address zaroori hai");
+      if (!cart.length) return showToast("Cart khali hai");
+
+      const del = storeData.delivery || { baseFee: 25, freeAbove: 0, packingFee: 0, zones: [] };
+      const zId = document.getElementById("chkZone").value;
+      const zone = (del.zones || []).find(z => z.id === zId) || { label: "Standard", fee: del.baseFee || 0 };
+      const subtotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
+      const free = del.freeAbove > 0 && subtotal >= del.freeAbove;
+      const deliveryFee = free ? 0 : Number(zone.fee || 0);
+      const packingFee = Number(del.packingFee || 0);
+      const total = subtotal + deliveryFee + packingFee;
+
+      const orderCode = generateOrderCode();
+      const orderId = `${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+      const otp = generateOTP();
+
+      const btn = document.getElementById("btnPlaceOrder");
+      btn.disabled = true;
+      try {
+        await setDoc(doc(db, "stores", slug, "orders", orderId), {
+          id: orderId,
+          orderCode,
+          createdAt: Date.now(),
+          customerName: name,
+          customerPhone: phone,
+          address,
+          zoneLabel: zone.label,
+          paymentMode,
+          items: cart.map(i => ({ ...i, staffCheck: "pending" })),
+          subtotal,
+          deliveryFee,
+          packingFee,
+          total,
+          status: "pending_staff",
+          rejectReason: "",
+          lockRiderId: null,
+          lockRiderName: "",
+          lockExpiresAt: 0,
+          assignedRiderId: null,
+          assignedRiderName: "",
+          deliveryOtp: otp,
+          otpAttempts: 0,
+          otpVerified: false,
+          deliveredAt: null
+        });
+
+        cart = [];
+        trackedPhone = phone;
+        localStorage.setItem(`kreon_med_phone_${slug}`, phone);
+        document.getElementById("trackPhoneInput").value = phone;
+        document.getElementById("checkoutModal").classList.remove("open");
+        renderCatalog();
+        renderCartBar();
+        subscribeCustomerOrders(phone);
+        showToast(`Order ${orderCode} placed! Delivery OTP: ${otp}`);
+        document.getElementById("ordersSection").scrollIntoView({ behavior: "smooth" });
+      } catch (err) {
+        showToast("Order failed: " + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
