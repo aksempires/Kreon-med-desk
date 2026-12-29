@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Owner / Admin Panel — Kreon Med Desk</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">AD</div>
+        <div>
+          <div class="brand-title" id="topShopName">Store Admin Panel</div>
+          <div class="brand-sub">Branding • Delivery Rates • Catalog • OTP Audit</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <a id="openStoreLink" href="#" target="_blank" rel="noopener" class="btn btn-gold btn-sm" style="display:none">View Store</a>
+        <button id="btnAdminLogout" class="btn btn-ghost btn-sm" style="display:none">Lock / Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="configWarn" class="alert-banner" style="display:none">
+      Firebase config set nahi hai. Please <code>firebase-config.js</code> update karein.
+    </div>
+
+    <div id="storeErrorBox" class="card" style="display:none; text-align:center;">
+      <div class="card-title">Store Not Found</div>
+      <div class="card-sub">URL me sahi <code>?store=slug</code> parameter hona zaroori hai.</div>
+    </div>
+
+    <!-- STRICT ADMIN LOGIN LOCK -->
+    <section id="adminAuthGate" class="auth-box" style="display:none">
+      <div class="card-title" id="gateStoreTitle">Medical Store Admin Login</div>
+      <div class="card-sub" style="margin-bottom:16px;">Owner Passcode ya authorized Owner Google Account se login karein.</div>
+
+      <div class="form-group">
+        <label class="form-label">Owner Admin Passcode</label>
+        <input type="password" id="adminPasscodeInput" placeholder="Enter Admin Passcode" />
+      </div>
+      <button id="btnPasscodeLogin" class="btn btn-primary btn-block">Unlock with Passcode</button>
+
+      <div style="text-align:center; font-size:11.5px; color:var(--muted); margin:12px 0;">ya Owner Google Account</div>
+      <button id="btnOwnerGoogleLogin" class="btn btn-gold btn-block">Sign in with Google</button>
+      <div id="adminAuthErr" style="color:var(--red); font-size:12px; font-weight:700; margin-top:10px;"></div>
+    </section>
+
+    <!-- MAIN ADMIN WORKSPACE -->
+    <section id="adminWorkspace" style="display:none">
+      <div class="grid-4" style="margin-bottom:14px;">
+        <div class="kpi"><div class="kpi-label">Total Orders</div><div class="kpi-val" id="kpiTotal">0</div></div>
+        <div class="kpi"><div class="kpi-label">OTP Verified Delivered</div><div class="kpi-val" style="color:var(--emerald)" id="kpiDelivered">0</div></div>
+        <div class="kpi"><div class="kpi-label">Out of Stock Rejected</div><div class="kpi-val" style="color:var(--red)" id="kpiRejected">0</div></div>
+        <div class="kpi"><div class="kpi-label">Delivered Revenue</div><div class="kpi-val" id="kpiRevenue">₹0</div></div>
+      </div>
+
+      <div class="subtabs">
+        <button class="subtab active" data-tab="branding">Shop Branding & Banner</button>
+        <button class="subtab" data-tab="delivery">Delivery Rates & Zones</button>
+        <button class="subtab" data-tab="payment">UPI & QR Scanner</button>
+        <button class="subtab" data-tab="catalog">Medicine Catalog</button>
+        <button class="subtab" data-tab="team">Staff & Riders</button>
+        <button class="subtab" data-tab="orders">Orders, GPS & OTP Log</button>
+      </div>
+
+      <!-- TAB: BRANDING -->
+      <div id="tab-branding" class="card tab-pane">
+        <div class="card-header">
+          <div class="card-title">Shop Logo, Banner, Tagline & Security</div>
+          <span id="assignedThemeBadge" class="pill pill-gold">Theme: Super Admin Managed</span>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div class="form-group">
+              <label class="form-label">Medical Store Name</label>
+              <input type="text" id="cfgShopName" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Shop Tagline</label>
+              <input type="text" id="cfgTagline" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Address & Timings</label>
+              <input type="text" id="cfgAddress" />
+            </div>
+            <div class="grid-2">
+              <div class="form-group">
+                <label class="form-label">Phone</label>
+                <input type="tel" id="cfgPhone" />
+              </div>
+              <div class="form-group">
+                <label class="form-label">Admin Passcode</label>
+                <input type="text" id="cfgPasscode" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Order Alert Notification Sound</label>
+              <div style="display:flex; gap:8px;">
+                <select id="cfgAlertTone">
+                  <option value="bell">Medical Bell (3-Tone)</option>
+                  <option value="chime">Classic Chime</option>
+                  <option value="urgent">Urgent Dispatch Beep</option>
+                  <option value="soft">Soft Ping</option>
+                </select>
+                <button id="btnTestTone" class="btn btn-outline btn-sm" type="button">Test</button>
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="form-group">
+              <label class="form-label">Shop Logo Upload (Auto-Compressed)</label>
+              <div style="display:flex; gap:10px; align-items:center;">
+                <img id="previewLogo" class="img-preview" alt="Logo" />
+                <div style="flex:1;">
+                  <input type="file" id="logoUpload" accept="image/*" />
+                  <button id="btnClearLogo" class="btn btn-outline btn-sm" style="margin-top:6px;" type="button">Remove Logo</button>
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Shop Banner Upload (Auto-Compressed)</label>
+              <img id="previewBanner" class="banner-preview" alt="Banner" style="margin-bottom:6px;" />
+              <div style="display:flex; gap:8px; align-items:center;">
+                <input type="file" id="bannerUpload" accept="image/*" />
+                <button id="btnClearBanner" class="btn btn-outline btn-sm" type="button">Remove</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button id="btnSaveBranding" class="btn btn-emerald">Save Branding & Settings</button>
+      </div>
+
+      <!-- TAB: UPI & QR SCANNER (ADMIN ONLY) -->
+      <div id="tab-payment" class="card tab-pane" style="display:none">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Prepaid UPI ID & QR Scanner Settings (Admin Only)</div>
+            <div class="card-sub">Customer jab Prepaid UPI select karega to yahi QR Scanner download aur UPI ID copy karne ko milega</div>
+          </div>
+          <span class="pill pill-green">Admin Exclusive</span>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div class="form-group">
+              <label class="form-label">Store UPI ID (e.g. yourshop@ybl / @okaxis)</label>
+              <input type="text" id="cfgUpiId" placeholder="e.g. sharmamedicos@ybl" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Staff WhatsApp Number (Payment Screenshot Receive karne ke liye)</label>
+              <input type="tel" id="cfgPaymentWa" placeholder="10-digit WhatsApp number (blank = Store/Staff phone)" />
+              <div style="font-size:11px; color:var(--muted); margin-top:4px;">
+                Prepaid payment ke baad customer isi WhatsApp number par apna payment screenshot share karega.
+              </div>
+            </div>
+          </div>
+          <div>
+            <div class="form-group">
+              <label class="form-label">Upload UPI QR Scanner Image (High Clarity)</label>
+              <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+                <img id="previewQr" class="img-preview" style="width:110px; height:110px; object-fit:contain; padding:4px; background:#fff;" alt="UPI QR Scanner" />
+                <div style="flex:1; min-width:170px;">
+                  <input type="file" id="qrUpload" accept="image/*" />
+                  <div style="font-size:11px; color:var(--muted); margin-top:4px;">PhonePe / GPay / Paytm / BharatPe QR upload karein</div>
+                  <button id="btnClearQr" class="btn btn-outline btn-sm" style="margin-top:7px;" type="button">Remove QR Scanner</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button id="btnSavePayment" class="btn btn-emerald" type="button">Save UPI & QR Scanner</button>
+      </div>
+
+      <!-- TAB: DELIVERY RATES -->
+      <div id="tab-delivery" class="card tab-pane" style="display:none">
+        <div class="card-title" style="margin-bottom:12px;">Delivery Rates, Packing & Distance Slabs</div>
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">Default Base Delivery Fee (₹)</label>
+            <input type="number" id="cfgBaseFee" min="0" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Free Delivery Above (₹) (0 = off)</label>
+            <input type="number" id="cfgFreeAbove" min="0" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Packing / Handling Fee (₹)</label>
+            <input type="number" id="cfgPackingFee" min="0" />
+          </div>
+        </div>
+        <div style="font-size:13px; font-weight:800; margin:12px 0 8px;">Area / Distance Zone Slabs</div>
+        <div id="zonesEditorList"></div>
+        <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+          <button id="btnAddZone" class="btn btn-outline btn-sm" type="button">+ Add Zone</button>
+          <button id="btnSaveDelivery" class="btn btn-emerald" type="button">Save Delivery Rates</button>
+        </div>
+      </div>
+
+      <!-- TAB: CATALOG -->
+      <div id="tab-catalog" class="card tab-pane" style="display:none">
+        <div class="card-title" style="margin-bottom:12px;">Add / Edit Medicine Items</div>
+        <input type="hidden" id="editMedId" />
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">Medicine / Item Name *</label>
+            <input type="text" id="medName" placeholder="e.g. Dolo 650mg Strip (15s)" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Salt / Category / Rack No.</label>
+            <input type="text" id="medSalt" placeholder="e.g. Paracetamol • Rack A-1" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Rate / MRP (₹) *</label>
+            <input type="number" id="medPrice" min="1" placeholder="34" />
+          </div>
+        </div>
+        <div class="grid-3" style="align-items:end;">
+          <div class="form-group">
+            <label class="form-label">Medicine Image (Auto-Compressed)</label>
+            <input type="file" id="medImgUpload" accept="image/*" />
+          </div>
+          <div class="form-group" style="display:flex; gap:14px; padding-bottom:8px;">
+            <label style="font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:5px;">
+              <input type="checkbox" id="medRx" /> Rx Required
+            </label>
+            <label style="font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:5px;">
+              <input type="checkbox" id="medInStock" checked /> In Stock
+            </label>
+          </div>
+          <div class="form-group" style="display:flex; gap:8px;">
+            <button id="btnSaveMed" class="btn btn-emerald" type="button">Save Item</button>
+            <button id="btnResetMed" class="btn btn-outline" type="button">Reset</button>
+          </div>
+        </div>
+
+        <hr style="border:none; border-top:1px solid var(--card-border); margin:14px 0;" />
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Image</th><th>Medicine & Rack</th><th>Rate (₹)</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody id="adminCatalogTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- TAB: STAFF & RIDERS -->
+      <div id="tab-team" class="card tab-pane" style="display:none">
+        <div class="grid-2">
+          <div>
+            <div class="card-title" style="margin-bottom:8px;">Store Staff Credentials</div>
+            <div class="card-sub" style="margin-bottom:10px;">Staff isi Phone + Passcode se <code>staff.html</code> me login karega</div>
+            <div class="grid-3" style="gap:6px; margin-bottom:8px;">
+              <input type="text" id="newStaffName" placeholder="Staff Name" />
+              <input type="tel" id="newStaffPhone" placeholder="Mobile" />
+              <input type="text" id="newStaffCode" placeholder="Passcode" />
+            </div>
+            <button id="btnAddStaff" class="btn btn-primary btn-sm" style="margin-bottom:10px;">+ Add Staff</button>
+            <div id="adminStaffList"></div>
+          </div>
+          <div>
+            <div class="card-title" style="margin-bottom:8px;">Delivery Rider Credentials</div>
+            <div class="card-sub" style="margin-bottom:10px;">Rider isi Phone + Passcode se <code>rider.html</code> me login karega</div>
+            <div class="grid-3" style="gap:6px; margin-bottom:8px;">
+              <input type="text" id="newRiderName" placeholder="Rider Name" />
+              <input type="tel" id="newRiderPhone" placeholder="Mobile" />
+              <input type="text" id="newRiderCode" placeholder="Passcode" />
+            </div>
+            <button id="btnAddRider" class="btn btn-primary btn-sm" style="margin-bottom:10px;">+ Add Rider</button>
+            <div id="adminRiderList"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB: ORDERS & OTP LOG -->
+      <div id="tab-orders" class="card tab-pane" style="display:none">
+        <div class="card-header">
+          <div class="card-title">Live Orders, GPS Map & Delivery OTP Audit</div>
+          <button id="btnExportCSV" class="btn btn-outline btn-sm">Export CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Order</th><th>Customer & GPS</th><th>Total</th><th>Status</th><th>Rider</th><th>Delivery OTP</th><th>Action</th></tr>
+            </thead>
+            <tbody id="adminOrdersTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer-bar">Kreon Med Desk • Store Owner Admin Console</footer>
+  <div id="toast"></div>
+
+  <script type="module">
+    import {
+      db, auth, googleProvider, SUPER_ADMIN_EMAILS, MAX_OTP_ATTEMPTS, isFirebaseConfigured,
+      collection, doc, getDoc, updateDoc, onSnapshot,
+      signInWithPopup, signOut,
+      applyTheme, getThemeLabel, getStoreSlug, escapeHtml, generateOTP,
+      formatDateTime, showToast, statusBadgeHtml, compressImage, playAlertTune
+    } from "./firebase-config.js";
+
+    if (!isFirebaseConfigured()) {
+      document.getElementById("configWarn").style.display = "block";
+    }
+
+    const slug = getStoreSlug();
+    const SESSION_KEY = `kreon_admin_auth_${slug}`;
+    let storeData = null;
+    let ordersList = [];
+    let pendingLogo = null;
+    let pendingBanner = null;
+    let pendingQr = null;
+    let pendingMedImg = "";
+
+    if (!slug) {
+      document.getElementById("storeErrorBox").style.display = "block";
+    } else {
+      bootAdmin();
+    }
+
+    async function bootAdmin() {
+      const snap = await getDoc(doc(db, "stores", slug));
+      if (!snap.exists()) {
+        document.getElementById("storeErrorBox").style.display = "block";
+        return;
+      }
+      storeData = { id: snap.id, ...snap.data() };
+      applyTheme(storeData.theme);
+      document.getElementById("gateStoreTitle").textContent = `${storeData.name} — Admin Login`;
+      document.getElementById("topShopName").textContent = `${storeData.name} (Admin)`;
+      document.getElementById("openStoreLink").href = `./?store=${encodeURIComponent(slug)}`;
+
+      if (sessionStorage.getItem(SESSION_KEY) === "1") {
+        unlockWorkspace();
+      } else {
+        document.getElementById("adminAuthGate").style.display = "block";
+      }
+    }
+
+    function unlockWorkspace() {
+      sessionStorage.setItem(SESSION_KEY, "1");
+      document.getElementById("adminAuthGate").style.display = "none";
+      document.getElementById("adminWorkspace").style.display = "block";
+      document.getElementById("btnAdminLogout").style.display = "inline-flex";
+      document.getElementById("openStoreLink").style.display = "inline-flex";
+
+      onSnapshot(doc(db, "stores", slug), (snap) => {
+        if (!snap.exists()) return;
+        storeData = { id: snap.id, ...snap.data() };
+        applyTheme(storeData.theme);
+        renderAdminStore();
+      });
+
+      onSnapshot(collection(db, "stores", slug, "orders"), (snap) => {
+        ordersList = snap.docs.map(d => ({ docId: d.id, ...d.data() }));
+        ordersList.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        renderOrdersTable();
+      });
+    }
+
+    document.getElementById("btnPasscodeLogin").addEventListener("click", async () => {
+      const entered = document.getElementById("adminPasscodeInput").value.trim();
+      const fresh = await getDoc(doc(db, "stores", slug));
+      if (!fresh.exists()) return;
+      const actual = String(fresh.data().adminPasscode || "");
+      if (entered && entered === actual) {
+        document.getElementById("adminAuthErr").textContent = "";
+        unlockWorkspace();
+      } else {
+        document.getElementById("adminAuthErr").textContent = "Galat Admin Passcode!";
+      }
+    });
+
+    document.getElementById("btnOwnerGoogleLogin").addEventListener("click", async () => {
+      try {
+        const res = await signInWithPopup(auth, googleProvider);
+        const email = (res.user.email || "").toLowerCase();
+        const ownerEmail = (storeData.ownerEmail || "").toLowerCase();
+        const isSuper = SUPER_ADMIN_EMAILS.map(e => e.toLowerCase()).includes(email);
+        if (isSuper || (ownerEmail && email === ownerEmail)) {
+          unlockWorkspace();
+        } else {
+          document.getElementById("adminAuthErr").textContent = `Access Denied: ${email} is store ka Owner nahi hai.`;
+          await signOut(auth);
+        }
+      } catch (err) {
+        document.getElementById("adminAuthErr").textContent = err.message;
+      }
+    });
+
+    document.getElementById("btnAdminLogout").addEventListener("click", async () => {
+      sessionStorage.removeItem(SESSION_KEY);
+      try { await signOut(auth); } catch (e) {}
+      window.location.reload();
+    });
+
+    document.querySelectorAll(".subtab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const tab = btn.getAttribute("data-tab");
+        document.querySelectorAll(".subtab").forEach(b => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".tab-pane").forEach(p => p.style.display = "none");
+        document.getElementById(`tab-${tab}`).style.display = "block";
+      });
+    });
+
+    function renderAdminStore() {
+      const s = storeData;
+      document.getElementById("topShopName").textContent = `${s.name} (Admin)`;
+      document.getElementById("assignedThemeBadge").textContent = `Theme: ${getThemeLabel(s.theme)}`;
+      document.getElementById("cfgShopName").value = s.name || "";
+      document.getElementById("cfgTagline").value = s.tagline || "";
+      document.getElementById("cfgAddress").value = s.address || "";
+      document.getElementById("cfgPhone").value = s.phone || "";
+      document.getElementById("cfgPasscode").value = s.adminPasscode || "";
+      document.getElementById("cfgAlertTone").value = s.alertTone || "bell";
+      document.getElementById("cfgUpiId").value = s.upiId || "";
+      document.getElementById("cfgPaymentWa").value = s.paymentWhatsapp || "";
+      const qrSrc = pendingQr !== null ? pendingQr : (s.qrScanner || "");
+      document.getElementById("previewQr").src = qrSrc || "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='110' height='110'><rect width='110' height='110' fill='%23f8fafc'/><text x='50%' y='54%' fill='%2364748b' font-size='12' font-family='sans-serif' text-anchor='middle'>No QR Set</text></svg>";
+
+      const logoSrc = pendingLogo !== null ? pendingLogo : (s.logo || "");
+      const bannerSrc = pendingBanner !== null ? pendingBanner : (s.banner || "");
+      document.getElementById("previewLogo").src = logoSrc || "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='64' height='64' fill='%230d182d'/><text x='50%' y='56%' fill='%23d4af37' font-size='20' font-family='sans-serif' font-weight='bold' text-anchor='middle'>M+</text></svg>";
+      document.getElementById("previewBanner").src = bannerSrc || "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='92'><rect width='400' height='92' fill='%23152544'/><text x='50%' y='54%' fill='%23f5e6b3' font-size='15' font-family='sans-serif' text-anchor='middle'>No Banner Uploaded</text></svg>";
+
+      const del = s.delivery || { baseFee: 25, freeAbove: 0, packingFee: 0, zones: [] };
+      document.getElementById("cfgBaseFee").value = del.baseFee ?? 0;
+      document.getElementById("cfgFreeAbove").value = del.freeAbove ?? 0;
+      document.getElementById("cfgPackingFee").value = del.packingFee ?? 0;
+
+      document.getElementById("zonesEditorList").innerHTML = (del.zones || []).map((z, idx) => `
+        <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
+          <input type="text" class="zone-lbl" value="${escapeHtml(z.label)}" placeholder="Zone Label" />
+          <input type="number" class="zone-fee" value="${z.fee}" style="max-width:110px;" placeholder="₹ Fee" />
+          <button class="btn btn-red btn-sm" data-del-zone="${idx}" type="button">✕</button>
+        </div>
+      `).join("");
+
+      document.querySelectorAll("[data-del-zone]").forEach(b => {
+        b.addEventListener("click", async () => {
+          const idx = Number(b.getAttribute("data-del-zone"));
+          const zones = [...(storeData.delivery.zones || [])];
+          if (zones.length <= 1) return showToast("Kam se kam 1 zone zaroori hai");
+          zones.splice(idx, 1);
+          await updateDoc(doc(db, "stores", slug), { "delivery.zones": zones, updatedAt: Date.now() });
+        });
+      });
+
+      document.getElementById("adminCatalogTbody").innerHTML = (s.catalog || []).map(m => `
+        <tr>
+          <td>${m.img ? `<img src="${m.img}" style="width:42px;height:42px;border-radius:8px;object-fit:cover;">` : "Rx"}</td>
+          <td><strong>${escapeHtml(m.name)}</strong><div style="font-size:11px;color:var(--muted)">${escapeHtml(m.salt || "")} ${m.rx ? "• Rx" : ""}</div></td>
+          <td><strong>₹${m.price}</strong></td>
+          <td>${m.inStock ? `<span class="pill pill-green">In Stock</span>` : `<span class="pill pill-red">Out of Stock</span>`}</td>
+          <td style="white-space:nowrap;">
+            <button class="btn btn-outline btn-sm" data-edit-med="${escapeHtml(m.id)}">Edit</button>
+            <button class="btn btn-outline btn-sm" data-stock-med="${escapeHtml(m.id)}">Stock</button>
+            <button class="btn btn-red btn-sm" data-del-med="${escapeHtml(m.id)}">Del</button>
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="5" class="empty-state">No medicines added yet</td></tr>`;
+
+      document.querySelectorAll("[data-edit-med]").forEach(b => b.addEventListener("click", () => {
+        const m = (storeData.catalog || []).find(x => x.id === b.getAttribute("data-edit-med"));
+        if (!m) return;
+        document.getElementById("editMedId").value = m.id;
+        document.getElementById("medName").value = m.name;
+        document.getElementById("medSalt").value = m.salt || "";
+        document.getElementById("medPrice").value = m.price;
+        document.getElementById("medRx").checked = !!m.rx;
+        document.getElementById("medInStock").checked = !!m.inStock;
+        pendingMedImg = "";
+        showToast("Editing: " + m.name);
+      }));
+
+      document.querySelectorAll("[data-stock-med]").forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-stock-med");
+        const catalog = (storeData.catalog || []).map(x => x.id === id ? { ...x, inStock: !x.inStock } : x);
+        await updateDoc(doc(db, "stores", slug), { catalog, updatedAt: Date.now() });
+        showToast("Stock status updated");
+      }));
+
+      document.querySelectorAll("[data-del-med]").forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-del-med");
+        const catalog = (storeData.catalog || []).filter(x => x.id !== id);
+        await updateDoc(doc(db, "stores", slug), { catalog, updatedAt: Date.now() });
+        showToast("Medicine deleted");
+      }));
+
+      document.getElementById("adminStaffList").innerHTML = (s.staff || []).map(st => `
+        <div class="verify-row">
+          <div><strong>${escapeHtml(st.name)}</strong><div style="font-size:11.5px;color:var(--muted)">Phone: ${escapeHtml(st.phone)} • Code: <code>${escapeHtml(st.passcode)}</code></div></div>
+          <button class="btn btn-red btn-sm" data-rm-staff="${escapeHtml(st.id)}">Remove</button>
+        </div>
+      `).join("") || `<div class="empty-state">No staff added</div>`;
+
+      document.getElementById("adminRiderList").innerHTML = (s.riders || []).map(rd => `
+        <div class="verify-row">
+          <div><strong>${escapeHtml(rd.name)}</strong><div style="font-size:11.5px;color:var(--muted)">Phone: ${escapeHtml(rd.phone)} • Code: <code>${escapeHtml(rd.passcode)}</code> • Del: ${rd.deliveredCount || 0}</div></div>
+          <button class="btn btn-red btn-sm" data-rm-rider="${escapeHtml(rd.id)}">Remove</button>
+        </div>
+      `).join("") || `<div class="empty-state">No riders added</div>`;
+
+      document.querySelectorAll("[data-rm-staff]").forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-rm-staff");
+        const staff = (storeData.staff || []).filter(x => x.id !== id);
+        await updateDoc(doc(db, "stores", slug), { staff, updatedAt: Date.now() });
+      }));
+      document.querySelectorAll("[data-rm-rider]").forEach(b => b.addEventListener("click", async () => {
+        const id = b.getAttribute("data-rm-rider");
+        const riders = (storeData.riders || []).filter(x => x.id !== id);
+        await updateDoc(doc(db, "stores", slug), { riders, updatedAt: Date.now() });
+      }));
+    }
+
+    function renderOrdersTable() {
+      const delivered = ordersList.filter(o => o.status === "delivered");
+      const rejected = ordersList.filter(o => o.status === "rejected_oos");
+      const rev = delivered.reduce((s, o) => s + Number(o.total || 0), 0);
+
+      document.getElementById("kpiTotal").textContent = ordersList.length;
+      document.getElementById("kpiDelivered").textContent = delivered.length;
+      document.getElementById("kpiRejected").textContent = rejected.length;
+      document.getElementById("kpiRevenue").textContent = `₹${rev}`;
+
+      document.getElementById("adminOrdersTbody").innerHTML = ordersList.map(o => `
+        <tr>
+          <td><strong>${escapeHtml(o.orderCode)}</strong><div style="font-size:11px;color:var(--muted)">${formatDateTime(o.createdAt)}</div></td>
+          <td>
+            ${escapeHtml(o.customerName)}<div style="font-size:11px;color:var(--muted)">${escapeHtml(o.customerPhone)}</div>
+            ${o.gps?.mapUrl ? `<a href="${escapeHtml(o.gps.mapUrl)}" target="_blank" rel="noopener" style="font-size:11px;color:var(--blue);font-weight:700;">View GPS Map</a>` : ""}
+          </td>
+          <td><strong>₹${o.total}</strong><div style="font-size:11px;color:var(--muted)">${escapeHtml(o.paymentMode)}</div></td>
+          <td>${statusBadgeHtml(o.status)}</td>
+          <td>${escapeHtml(o.assignedRiderName || (o.lockRiderName ? "Hold: " + o.lockRiderName : "-"))}</td>
+          <td>
+            <strong style="font-family:monospace; font-size:14px;">${escapeHtml(o.deliveryOtp)}</strong>
+            <div style="font-size:11px; color:${o.otpVerified ? "var(--emerald)" : "var(--muted)"};">
+              ${o.otpVerified ? "Verified" : `Tries: ${o.otpAttempts || 0}/${MAX_OTP_ATTEMPTS}`}
+            </div>
+          </td>
+          <td>
+            ${o.status === "out_for_delivery" ? `<button class="btn btn-outline btn-sm" data-new-otp="${escapeHtml(o.docId)}">New OTP</button>` : "-"}
+          </td>
+        </tr>
+      `).join("") || `<tr><td colspan="7" class="empty-state">No orders yet</td></tr>`;
+
+      document.querySelectorAll("[data-new-otp]").forEach(b => b.addEventListener("click", async () => {
+        const oid = b.getAttribute("data-new-otp");
+        const otp = generateOTP();
+        try {
+          await updateDoc(doc(db, "stores", slug, "orders", oid), { deliveryOtp: otp, otpAttempts: 0 });
+          showToast("New OTP generated: " + otp);
+        } catch (err) {
+          showToast("New OTP ke liye Owner Google Login se sign in karein.");
+        }
+      }));
+    }
+
+    document.getElementById("logoUpload").addEventListener("change", async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      pendingLogo = await compressImage(f, 260, 260);
+      renderAdminStore();
+      showToast("Logo ready — Save dabaye");
+    });
+    document.getElementById("bannerUpload").addEventListener("change", async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      pendingBanner = await compressImage(f, 920, 320);
+      renderAdminStore();
+      showToast("Banner ready — Save dabaye");
+    });
+    document.getElementById("btnClearLogo").addEventListener("click", () => { pendingLogo = ""; renderAdminStore(); });
+    document.getElementById("btnClearBanner").addEventListener("click", () => { pendingBanner = ""; renderAdminStore(); });
+    document.getElementById("btnTestTone").addEventListener("click", () => {
+      playAlertTune(document.getElementById("cfgAlertTone").value);
+    });
+
+    document.getElementById("btnSaveBranding").addEventListener("click", async () => {
+      const updates = {
+        name: document.getElementById("cfgShopName").value.trim() || storeData.name,
+        tagline: document.getElementById("cfgTagline").value.trim(),
+        address: document.getElementById("cfgAddress").value.trim(),
+        phone: document.getElementById("cfgPhone").value.trim(),
+        adminPasscode: document.getElementById("cfgPasscode").value.trim() || storeData.adminPasscode,
+        alertTone: document.getElementById("cfgAlertTone").value,
+        updatedAt: Date.now()
+      };
+      if (pendingLogo !== null) updates.logo = pendingLogo;
+      if (pendingBanner !== null) updates.banner = pendingBanner;
+      await updateDoc(doc(db, "stores", slug), updates);
+      pendingLogo = null; pendingBanner = null;
+      showToast("Shop Branding & Settings saved!");
+    });
+
+    document.getElementById("btnAddZone").addEventListener("click", async () => {
+      const zones = [...(storeData.delivery?.zones || []), { id: "z" + Date.now(), label: "New Zone", fee: 50 }];
+      await updateDoc(doc(db, "stores", slug), { "delivery.zones": zones, updatedAt: Date.now() });
+    });
+
+    document.getElementById("btnSaveDelivery").addEventListener("click", async () => {
+      const labels = document.querySelectorAll(".zone-lbl");
+      const fees = document.querySelectorAll(".zone-fee");
+      const zones = Array.from(labels).map((el, i) => ({
+        id: storeData.delivery?.zones?.[i]?.id || ("z" + i),
+        label: el.value.trim() || `Zone ${i + 1}`,
+        fee: Number(fees[i].value || 0)
+      }));
+      await updateDoc(doc(db, "stores", slug), {
+        delivery: {
+          baseFee: Number(document.getElementById("cfgBaseFee").value || 0),
+          freeAbove: Number(document.getElementById("cfgFreeAbove").value || 0),
+          packingFee: Number(document.getElementById("cfgPackingFee").value || 0),
+          zones
+        },
+        updatedAt: Date.now()
+      });
+      showToast("Delivery rates saved!");
+    });
+
+    document.getElementById("medImgUpload").addEventListener("change", async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      pendingMedImg = await compressImage(f, 360, 260);
+      showToast("Item image compressed & ready");
+    });
+
+    function resetMedForm() {
+      document.getElementById("editMedId").value = "";
+      document.getElementById("medName").value = "";
+      document.getElementById("medSalt").value = "";
+      document.getElementById("medPrice").value = "";
+      document.getElementById("medRx").checked = false;
+      document.getElementById("medInStock").checked = true;
+      document.getElementById("medImgUpload").value = "";
+      pendingMedImg = "";
+    }
+    document.getElementById("btnResetMed").addEventListener("click", resetMedForm);
+
+    document.getElementById("btnSaveMed").addEventListener("click", async () => {
+      const editId = document.getElementById("editMedId").value;
+      const name = document.getElementById("medName").value.trim();
+      const salt = document.getElementById("medSalt").value.trim();
+      const price = Number(document.getElementById("medPrice").value);
+      const rx = document.getElementById("medRx").checked;
+      const inStock = document.getElementById("medInStock").checked;
+      if (!name || !price || price <= 0) return showToast("Medicine Name aur valid Rate dalein");
+
+      let catalog = [...(storeData.catalog || [])];
+      if (editId) {
+        catalog = catalog.map(m => m.id === editId ? { ...m, name, salt, price, rx, inStock, img: pendingMedImg || m.img || "" } : m);
+      } else {
+        catalog.unshift({ id: "m" + Date.now(), name, salt, price, rx, inStock, img: pendingMedImg || "" });
+      }
+      await updateDoc(doc(db, "stores", slug), { catalog, updatedAt: Date.now() });
+      resetMedForm();
+      showToast("Medicine catalog saved!");
+    });
+
+    document.getElementById("btnAddStaff").addEventListener("click", async () => {
+      const name = document.getElementById("newStaffName").value.trim();
+      const phone = document.getElementById("newStaffPhone").value.trim();
+      const passcode = document.getElementById("newStaffCode").value.trim();
+      if (!name || !phone || !passcode) return showToast("Staff Name, Mobile aur Passcode dalein");
+      const staff = [...(storeData.staff || []), { id: "s" + Date.now(), name, phone, passcode }];
+      await updateDoc(doc(db, "stores", slug), { staff, updatedAt: Date.now() });
+      document.getElementById("newStaffName").value = "";
+      document.getElementById("newStaffPhone").value = "";
+      document.getElementById("newStaffCode").value = "";
+      showToast("Staff added!");
+    });
+
+    document.getElementById("btnAddRider").addEventListener("click", async () => {
+      const name = document.getElementById("newRiderName").value.trim();
+      const phone = document.getElementById("newRiderPhone").value.trim();
+      const passcode = document.getElementById("newRiderCode").value.trim();
+      if (!name || !phone || !passcode) return showToast("Rider Name, Mobile aur Passcode dalein");
+      const riders = [...(storeData.riders || []), { id: "r" + Date.now(), name, phone, passcode, deliveredCount: 0 }];
+      await updateDoc(doc(db, "stores", slug), { riders, updatedAt: Date.now() });
+      document.getElementById("newRiderName").value = "";
+      document.getElementById("newRiderPhone").value = "";
+      document.getElementById("newRiderCode").value = "";
+      showToast("Rider added!");
+    });
+
+    document.getElementById("btnExportCSV").addEventListener("click", () => {
+      const rows = [["OrderCode","Customer","Phone","Address","GPS_Map_URL","Zone","Total","Payment","Status","Rider","OTP","OTP_Verified"]];
+      ordersList.forEach(o => {
+        rows.push([o.orderCode, o.customerName, o.customerPhone, o.address, o.gps?.mapUrl || "", o.zoneLabel, o.total, o.paymentMode, o.status, o.assignedRiderName || "", o.deliveryOtp, o.otpVerified ? "YES" : "NO"]);
+      });
+      const csv = rows.map(r => r.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      a.download = `${slug}-orders.csv`;
+      a.click();
+    });
+  </script>
+</body>
+</html>
