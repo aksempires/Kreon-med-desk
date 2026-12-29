@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Super Admin — Kreon Med Desk SaaS</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-theme="3d-navy-gold">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">KM</div>
+        <div>
+          <div class="brand-title">Kreon Med Desk</div>
+          <div class="brand-sub">Super Admin Console</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <select id="saPreviewTheme" title="Preview Console Theme" style="width:auto; padding:5px 8px; font-size:11.5px; font-weight:700; border-radius:7px;"></select>
+        <span id="saUserBadge" class="pill pill-gold" style="display:none"></span>
+        <button id="saLogoutBtn" class="btn btn-ghost btn-sm" style="display:none">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="configWarn" class="alert-banner" style="display:none">
+      Firebase config abhi set nahi hai. Please <code>firebase-config.js</code> update karein.
+    </div>
+
+    <!-- STRICT AUTH LOCK SCREEN -->
+    <section id="saAuthGate" class="auth-box">
+      <div class="card-title" style="margin-bottom:4px;">Super Admin Authentication</div>
+      <div class="card-sub" style="margin-bottom:16px;">Sirf authorized Super Admin Google/Email account se hi access milega.</div>
+
+      <button id="btnGoogleSignIn" class="btn btn-gold btn-block" style="margin-bottom:12px;">Sign in with Google</button>
+
+      <div style="text-align:center; font-size:11.5px; color:var(--muted); margin:10px 0;">ya Email / Password</div>
+      <div class="form-group">
+        <label class="form-label">Super Admin Email</label>
+        <input type="email" id="saEmail" placeholder="empiresaks@gmail.com" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input type="password" id="saPass" placeholder="Firebase Auth Password" />
+      </div>
+      <button id="btnEmailSignIn" class="btn btn-primary btn-block">Login as Super Admin</button>
+      <div id="saAuthErr" style="color:var(--red); font-size:12px; font-weight:700; margin-top:10px;"></div>
+    </section>
+
+    <!-- MAIN SUPER ADMIN DASHBOARD -->
+    <section id="saDashboard" style="display:none">
+      <div class="grid-3" style="margin-bottom:14px;">
+        <div class="kpi"><div class="kpi-label">Total Medical Stores</div><div class="kpi-val" id="kpiStores">0</div></div>
+        <div class="kpi"><div class="kpi-label">Active Stores</div><div class="kpi-val" style="color:var(--emerald)" id="kpiActiveStores">0</div></div>
+        <div class="kpi"><div class="kpi-label">Suspended Stores</div><div class="kpi-val" style="color:var(--red)" id="kpiPausedStores">0</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">Onboard New Medical Store</div>
+            <div class="card-sub">Store theme sirf Super Admin control kar sakta hai — Single Colour, Multi-Colour ya Designer 3D select karein</div>
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">Medical Store Name *</label>
+            <input type="text" id="newStoreName" placeholder="e.g. Sharma Medicos" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Store Slug (URL ID) *</label>
+            <input type="text" id="newStoreSlug" placeholder="e.g. sharma-medicos" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Store Phone (WhatsApp Share)</label>
+            <input type="tel" id="newStorePhone" placeholder="10-digit mobile" />
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="form-group">
+            <label class="form-label">Owner Gmail (Optional Google Login)</label>
+            <input type="email" id="newOwnerEmail" placeholder="owner@gmail.com" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Admin Passcode (6-Digit) *</label>
+            <input type="text" id="newAdminPasscode" placeholder="e.g. 482910" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Subscription Plan</label>
+            <select id="newStorePlan">
+              <option value="Monthly Basic (₹499)">Monthly Basic (₹499)</option>
+              <option value="Monthly Pro (₹999)">Monthly Pro (₹999)</option>
+              <option value="Annual Pro (₹9,999)">Annual Pro (₹9,999)</option>
+              <option value="Trial (14 Days)">Trial (14 Days)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- VISUAL THEME PICKER (18 THEMES) -->
+        <div class="form-group">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <label class="form-label" style="margin-bottom:0;">Select Store Theme (Super Admin Exclusive) — Selected: <span id="selectedThemeLabel" style="color:var(--emerald)">3D Cyber Navy Gold</span></label>
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" data-cat-filter="all">All (18)</button>
+              <button type="button" class="btn btn-outline btn-sm" data-cat-filter="Single Colour">Single (6)</button>
+              <button type="button" class="btn btn-outline btn-sm" data-cat-filter="Multi-Colour">Multi (6)</button>
+              <button type="button" class="btn btn-gold btn-sm" data-cat-filter="Designer 3D">Designer 3D (6)</button>
+            </div>
+          </div>
+          <div id="newStoreThemeGrid" class="theme-picker-grid"></div>
+        </div>
+
+        <button id="btnCreateStore" class="btn btn-emerald" style="margin-top:8px;">Create & Onboard Medical Store</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">All Medical Stores • Theme Switcher & One-Click Share Kit</div>
+            <div class="card-sub">Ek hi click me Owner ko saare links + Passcode copy ya WhatsApp share karein, aur kisi bhi store ka theme live change karein</div>
+          </div>
+        </div>
+        <div id="storesList"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer-bar">Kreon Med Desk SaaS • Multi-Tenant Medical Platform • AKS Technology</footer>
+  <div id="toast"></div>
+
+  <script type="module">
+    import {
+      db, auth, googleProvider, SUPER_ADMIN_EMAILS, STORE_THEMES, isFirebaseConfigured,
+      collection, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot,
+      signInWithPopup, signInWithEmailAndPassword, signOut, onAuthStateChanged,
+      applyTheme, getThemeLabel, getBaseUrl, escapeHtml, showToast,
+      buildDefaultStoreTemplate, buildAdminShareKitText
+    } from "./firebase-config.js";
+
+    if (!isFirebaseConfigured()) {
+      document.getElementById("configWarn").style.display = "block";
+    }
+
+    let unsubscribeStores = null;
+    let selectedNewTheme = "3d-navy-gold";
+    let themeFilterCat = "all";
+    let latestStores = [];
+
+    // Populate topbar live console preview switcher
+    const saPreviewSel = document.getElementById("saPreviewTheme");
+    const savedSaTheme = localStorage.getItem("kreon_sa_console_theme") || "3d-navy-gold";
+    applyTheme(savedSaTheme);
+
+    function buildThemeOptionsHtml(selectedId) {
+      const cats = ["Single Colour", "Multi-Colour", "Designer 3D"];
+      return cats.map(cat => {
+        const opts = STORE_THEMES.filter(t => t.category === cat).map(t =>
+          `<option value="${t.id}" ${t.id === selectedId ? "selected" : ""}>${escapeHtml(t.name)}</option>`
+        ).join("");
+        return `<optgroup label="${cat}">${opts}</optgroup>`;
+      }).join("");
+    }
+
+    saPreviewSel.innerHTML = buildThemeOptionsHtml(savedSaTheme);
+    saPreviewSel.addEventListener("change", () => {
+      applyTheme(saPreviewSel.value);
+      localStorage.setItem("kreon_sa_console_theme", saPreviewSel.value);
+      showToast("Console preview: " + getThemeLabel(saPreviewSel.value));
+    });
+
+    function renderNewStoreThemeGrid() {
+      const grid = document.getElementById("newStoreThemeGrid");
+      const items = themeFilterCat === "all"
+        ? STORE_THEMES
+        : STORE_THEMES.filter(t => t.category === themeFilterCat);
+
+      grid.innerHTML = items.map(t => `
+        <button type="button" class="theme-chip ${t.id === selectedNewTheme ? "selected" : ""}" data-pick-theme="${t.id}">
+          <div class="theme-swatch" style="background:${t.swatch}"></div>
+          <div class="theme-chip-name">${escapeHtml(t.name)}</div>
+          <div class="theme-chip-cat">${escapeHtml(t.category)}</div>
+        </button>
+      `).join("");
+
+      grid.querySelectorAll("[data-pick-theme]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedNewTheme = btn.getAttribute("data-pick-theme");
+          document.getElementById("selectedThemeLabel").textContent = getThemeLabel(selectedNewTheme);
+          applyTheme(selectedNewTheme);
+          saPreviewSel.value = selectedNewTheme;
+          renderNewStoreThemeGrid();
+        });
+      });
+    }
+
+    document.querySelectorAll("[data-cat-filter]").forEach(b => {
+      b.addEventListener("click", () => {
+        themeFilterCat = b.getAttribute("data-cat-filter");
+        renderNewStoreThemeGrid();
+      });
+    });
+    renderNewStoreThemeGrid();
+
+    function isAuthorizedSuperAdmin(user) {
+      if (!user || !user.email) return false;
+      return SUPER_ADMIN_EMAILS.map(e => e.toLowerCase()).includes(user.email.toLowerCase());
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      const gate = document.getElementById("saAuthGate");
+      const dash = document.getElementById("saDashboard");
+      const badge = document.getElementById("saUserBadge");
+      const logoutBtn = document.getElementById("saLogoutBtn");
+      const errEl = document.getElementById("saAuthErr");
+
+      if (user && isAuthorizedSuperAdmin(user)) {
+        errEl.textContent = "";
+        gate.style.display = "none";
+        dash.style.display = "block";
+        badge.textContent = user.email;
+        badge.style.display = "inline-flex";
+        logoutBtn.style.display = "inline-flex";
+        startStoresListener();
+      } else {
+        if (unsubscribeStores) { unsubscribeStores(); unsubscribeStores = null; }
+        dash.style.display = "none";
+        gate.style.display = "block";
+        badge.style.display = "none";
+        logoutBtn.style.display = "none";
+        if (user && !isAuthorizedSuperAdmin(user)) {
+          errEl.textContent = `Access Denied: ${user.email} Super Admin allowlist me nahi hai.`;
+          signOut(auth);
+        }
+      }
+    });
+
+    document.getElementById("btnGoogleSignIn").addEventListener("click", async () => {
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (err) {
+        document.getElementById("saAuthErr").textContent = err.message;
+      }
+    });
+
+    document.getElementById("btnEmailSignIn").addEventListener("click", async () => {
+      const email = document.getElementById("saEmail").value.trim();
+      const pass = document.getElementById("saPass").value;
+      if (!email || !pass) return;
+      try {
+        await signInWithEmailAndPassword(auth, email, pass);
+      } catch (err) {
+        document.getElementById("saAuthErr").textContent = err.message;
+      }
+    });
+
+    document.getElementById("saLogoutBtn").addEventListener("click", () => signOut(auth));
+
+    document.getElementById("btnCreateStore").addEventListener("click", async () => {
+      const name = document.getElementById("newStoreName").value.trim();
+      let slug = document.getElementById("newStoreSlug").value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
+      const phone = document.getElementById("newStorePhone").value.trim();
+      const ownerEmail = document.getElementById("newOwnerEmail").value.trim().toLowerCase();
+      const adminPasscode = document.getElementById("newAdminPasscode").value.trim();
+      const plan = document.getElementById("newStorePlan").value;
+
+      if (!name) return showToast("Medical Store Name zaroori hai");
+      if (!slug) slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      if (!adminPasscode || adminPasscode.length < 4) return showToast("Kam se kam 4-digit Admin Passcode dalein");
+
+      try {
+        const ref = doc(db, "stores", slug);
+        const existing = await getDoc(ref);
+        if (existing.exists()) return showToast("Ye store slug pehle se exist karta hai");
+
+        const payload = buildDefaultStoreTemplate({
+          slug, name, ownerEmail, adminPasscode, phone, plan, theme: selectedNewTheme
+        });
+        await setDoc(ref, payload);
+
+        document.getElementById("newStoreName").value = "";
+        document.getElementById("newStoreSlug").value = "";
+        document.getElementById("newStorePhone").value = "";
+        document.getElementById("newOwnerEmail").value = "";
+        document.getElementById("newAdminPasscode").value = "";
+        showToast(`${name} onboard ho gaya!`);
+      } catch (err) {
+        showToast("Error: " + err.message);
+      }
+    });
+
+    function startStoresListener() {
+      if (unsubscribeStores) unsubscribeStores();
+      unsubscribeStores = onSnapshot(collection(db, "stores"), (snap) => {
+        latestStores = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        latestStores.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+        document.getElementById("kpiStores").textContent = latestStores.length;
+        document.getElementById("kpiActiveStores").textContent = latestStores.filter(s => s.active !== false).length;
+        document.getElementById("kpiPausedStores").textContent = latestStores.filter(s => s.active === false).length;
+
+        const container = document.getElementById("storesList");
+        if (!latestStores.length) {
+          container.innerHTML = `<div class="empty-state">Abhi koi medical store onboard nahi hua hai. Upar form se pehla store banayein.</div>`;
+          return;
+        }
+
+        const base = getBaseUrl();
+        container.innerHTML = latestStores.map(s => {
+          const isActive = s.active !== false;
+          const custUrl = `${base}?store=${encodeURIComponent(s.id)}`;
+          const adminUrl = `${base}admin.html?store=${encodeURIComponent(s.id)}`;
+          const staffUrl = `${base}staff.html?store=${encodeURIComponent(s.id)}`;
+          const riderUrl = `${base}rider.html?store=${encodeURIComponent(s.id)}`;
+          const curTheme = s.theme || "multi-navy-gold";
+
+          return `
+            <div class="order-card">
+              <div class="order-top">
+                <div>
+                  <strong>${escapeHtml(s.name)}</strong>
+                  <span class="pill pill-navy">${escapeHtml(s.id)}</span>
+                  <span class="pill ${isActive ? "pill-green" : "pill-red"}">${isActive ? "Active" : "Suspended"}</span>
+                  <div style="font-size:12px; color:var(--muted); margin-top:4px;">
+                    Plan: <b>${escapeHtml(s.plan || "Pro")}</b> • Passcode: <code>${escapeHtml(s.adminPasscode || "-")}</code> • Owner: ${escapeHtml(s.ownerEmail || "Passcode Only")}
+                  </div>
+                </div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button class="btn btn-outline btn-sm" data-toggle="${escapeHtml(s.id)}" data-active="${isActive ? "1" : "0"}">${isActive ? "Suspend" : "Activate"}</button>
+                  <button class="btn btn-red btn-sm" data-delete="${escapeHtml(s.id)}">Delete</button>
+                </div>
+              </div>
+
+              <!-- SUPER ADMIN EXCLUSIVE THEME SWITCHER PER STORE -->
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:#f8fafc; border:1px solid var(--card-border); border-radius:10px; padding:9px 10px; margin-bottom:10px;">
+                <span style="font-size:12px; font-weight:800; color:var(--navy-900);">Store Theme:</span>
+                <select data-store-theme="${escapeHtml(s.id)}" style="flex:1; min-width:190px; padding:6px 10px; font-size:12.5px; font-weight:700;">
+                  ${buildThemeOptionsHtml(curTheme)}
+                </select>
+                <button class="btn btn-primary btn-sm" data-apply-theme="${escapeHtml(s.id)}">Update Theme</button>
+              </div>
+
+              <!-- ONE-CLICK FULL ADMIN KIT COPY & WHATSAPP SHARE -->
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                <button class="btn btn-emerald btn-sm" data-copy-kit="${escapeHtml(s.id)}">Copy All Links & Passcodes</button>
+                <button class="btn btn-whatsapp btn-sm" data-wa-kit="${escapeHtml(s.id)}">Share All on WhatsApp</button>
+                <a class="btn btn-gold btn-sm" href="${custUrl}" target="_blank" rel="noopener">Open Store</a>
+              </div>
+
+              <!-- INDIVIDUAL ROLE LINKS -->
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-outline btn-sm" data-copy="${escapeHtml(custUrl)}">Customer Link</button>
+                <button class="btn btn-outline btn-sm" data-copy="${escapeHtml(adminUrl)}">Admin Link</button>
+                <button class="btn btn-outline btn-sm" data-copy="${escapeHtml(staffUrl)}">Staff Link</button>
+                <button class="btn btn-outline btn-sm" data-copy="${escapeHtml(riderUrl)}">Rider Link</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        container.querySelectorAll("[data-apply-theme]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-apply-theme");
+            const sel = container.querySelector(`[data-store-theme="${id}"]`);
+            if (!sel) return;
+            await updateDoc(doc(db, "stores", id), { theme: sel.value, updatedAt: Date.now() });
+            showToast(`Theme updated: ${getThemeLabel(sel.value)}`);
+          });
+        });
+
+        container.querySelectorAll("[data-copy-kit]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-copy-kit");
+            const st = latestStores.find(x => x.id === id);
+            if (!st) return;
+            const text = buildAdminShareKitText(st, base);
+            navigator.clipboard.writeText(text).then(() => showToast("Saare links + passcodes copy ho gaye!"));
+          });
+        });
+
+        container.querySelectorAll("[data-wa-kit]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-wa-kit");
+            const st = latestStores.find(x => x.id === id);
+            if (!st) return;
+            const text = buildAdminShareKitText(st, base);
+            const digits = String(st.phone || "").replace(/\D/g, "");
+            const waNum = digits.length === 10 ? "91" + digits : digits;
+            const waUrl = waNum
+              ? `https://wa.me/${waNum}?text=${encodeURIComponent(text)}`
+              : `https://wa.me/?text=${encodeURIComponent(text)}`;
+            window.open(waUrl, "_blank", "noopener");
+          });
+        });
+
+        container.querySelectorAll("[data-copy]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const url = btn.getAttribute("data-copy");
+            navigator.clipboard.writeText(url).then(() => showToast("Link copied!"));
+          });
+        });
+
+        container.querySelectorAll("[data-toggle]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-toggle");
+            const currentlyActive = btn.getAttribute("data-active") === "1";
+            await updateDoc(doc(db, "stores", id), { active: !currentlyActive, updatedAt: Date.now() });
+            showToast(currentlyActive ? "Store suspended" : "Store activated");
+          });
+        });
+
+        container.querySelectorAll("[data-delete]").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-delete");
+            if (!confirm(`Store "${id}" ko permanently delete karna hai?`)) return;
+            await deleteDoc(doc(db, "stores", id));
+            showToast("Store deleted");
+          });
+        });
+      });
+    }
+  </script>
+</body>
+</html>
